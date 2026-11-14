@@ -55,7 +55,6 @@ func on_unpaused() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	._input(event)
 	if not RunData.is_coop_run or get_tree().paused:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_F9:

@@ -5,6 +5,7 @@ const CAPACITY = 16
 var _extra_panels := []
 var _extra_inventories := []
 var _saved_last_elt_selected := []
+var _in_base_ready := false
 
 
 func _get_mp_service() -> Node:
@@ -26,6 +27,7 @@ func _ensure_selection_arrays(cap: int) -> void:
 
 
 func _enter_tree() -> void:
+	_in_base_ready = true
 	_ensure_selection_arrays(CAPACITY)
 	if not enable_coop_panels:
 		return
@@ -55,6 +57,7 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	_in_base_ready = false
 	RunData._clamp_player_count_to_4 = false
 
 	var real_count: int = RunData.get_player_count()
@@ -87,7 +90,7 @@ func _set_base_ui_player_count(count: int, is_coop_run: bool, initialize: bool =
 
 	._set_base_ui_player_count(count, is_coop_run, initialize)
 
-	if initialize:
+	if initialize and _in_base_ready:
 		_saved_last_elt_selected = Utils.last_elt_selected.duplicate()
 		RunData._clamp_player_count_to_4 = true
 

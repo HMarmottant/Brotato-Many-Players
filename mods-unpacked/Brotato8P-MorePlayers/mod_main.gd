@@ -12,6 +12,8 @@ const EXTENSIONS = [
 	"coop_service_ext.gd",
 	"input_service_ext.gd",
 	"run_data_ext.gd",
+	"progress_data_loader_v3_ext.gd",
+	"debug_service_ext.gd",
 	"utils_ext.gd",
 	"temp_stats_ext.gd",
 	"linked_stats_ext.gd",
@@ -34,10 +36,45 @@ const EXTENSIONS = [
 
 
 func _init() -> void:
+	if _try_relaunch_without_steam_4p_controller_limit():
+		return
 	var mod_dir_path = ModLoaderMod.get_unpacked_dir().plus_file(MOD_DIR)
 	_setup_autoloads(mod_dir_path)
 	_install_extensions(mod_dir_path)
 	ModLoaderLog.info("Init done", MOD_ID)
+
+
+func _try_relaunch_without_steam_4p_controller_limit() -> bool:
+	if OS.get_name() != "Windows":
+		return false
+	if OS.get_environment("BROTATO_8P_SDL_READY") == "1":
+		return false
+
+	var has_steam_virtual_pad := false
+	for pad_id in Input.get_connected_joypads():
+		var guid = Input.get_joy_guid(int(pad_id)).to_lower()
+		if "de280000ff11" in guid:
+			has_steam_virtual_pad = true
+			break
+
+	var ignore_devs = OS.get_environment("SDL_GAMECONTROLLER_IGNORE_DEVICES")
+	var allow_steam_vpad = OS.get_environment("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD")
+	if not has_steam_virtual_pad and ignore_devs == "" and allow_steam_vpad == "0":
+		return false
+
+	ModLoaderLog.info("Relaunching with SDL raw multi-controller environment (bypassing Steam 4-XInput-slot limit)...", MOD_ID)
+	OS.set_environment("BROTATO_8P_SDL_READY", "1")
+	OS.set_environment("SteamAppId", "1942280")
+	OS.set_environment("SteamGameId", "1942280")
+	OS.set_environment("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "0")
+	OS.set_environment("SDL_GAMECONTROLLER_IGNORE_DEVICES", "")
+	OS.set_environment("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT", "")
+
+	var exe_path = OS.get_executable_path()
+	var cmd_str = "ping 127.0.0.1 -n 2 > nul && \"%s\"" % exe_path
+	var _pid = OS.execute("cmd.exe", ["/c", cmd_str], false)
+	OS.kill(OS.get_process_id())
+	return true
 
 
 func _ready() -> void:

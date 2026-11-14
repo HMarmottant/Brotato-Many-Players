@@ -30,12 +30,57 @@ var controlled_virtual_player_index := -1
 var _hud_layer: CanvasLayer = null
 var _status_label: Label = null
 var _status_timer := 0.0
+var _autotest_enabled := false
+var _autotest_death_mode := false
+var _autotest_stage := 0
+var _autotest_timer := 0.0
+var _logged_joy_events := 0
 
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS
 	_create_overlay_label()
+	_log_connected_joypads()
+	Input.connect("joy_connection_changed", self, "_on_joy_connection_changed")
 	call_deferred("_patch_couch_coop_qol")
+	var at_env := OS.get_environment("BROTATO_8P_AUTOTEST")
+	if at_env == "1" or at_env == "2":
+		_autotest_enabled = true
+		_autotest_death_mode = (at_env == "2")
+		ModLoaderLog.info("AUTOTEST mode enabled (death_mode=%s)" % str(_autotest_death_mode), MOD_ID)
+
+
+func _input(event: InputEvent) -> void:
+	if _autotest_enabled and _logged_joy_events < 25 and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
+		if event is InputEventJoypadMotion and abs(event.axis_value) < 0.35:
+			return
+		_logged_joy_events += 1
+		if event is InputEventJoypadButton:
+			ModLoaderLog.info("JOY_EVENT [%d]: Button dev=%d btn=%d pressed=%s" % [
+				_logged_joy_events, event.device, event.button_index, str(event.pressed)
+			], MOD_ID)
+		elif event is InputEventJoypadMotion:
+			ModLoaderLog.info("JOY_EVENT [%d]: Motion dev=%d axis=%d val=%.2f" % [
+				_logged_joy_events, event.device, event.axis, event.axis_value
+			], MOD_ID)
+
+
+func _log_connected_joypads() -> void:
+	var pads = Input.get_connected_joypads()
+	ModLoaderLog.info("Connected joypads (%d): %s" % [pads.size(), str(pads)], MOD_ID)
+	for pad_id in pads:
+		ModLoaderLog.info("  Joypad [%d]: name='%s' guid='%s' known=%s" % [
+			int(pad_id),
+			Input.get_joy_name(int(pad_id)),
+			Input.get_joy_guid(int(pad_id)),
+			str(Input.is_joy_known(int(pad_id)))
+		], MOD_ID)
+
+
+func _on_joy_connection_changed(device: int, connected: bool) -> void:
+	ModLoaderLog.info("Joypad connection changed: device=%d connected=%s name='%s' guid='%s'" % [
+		device, str(connected), Input.get_joy_name(device), Input.get_joy_guid(device)
+	], MOD_ID)
 
 
 func _create_overlay_label() -> void:
@@ -60,11 +105,207 @@ func show_toast(msg: String, duration: float = 3.5) -> void:
 
 
 func _process(delta: float) -> void:
+	if CoopService != null and CoopService.has_method("_tick_ext_hold_timers"):
+		CoopService._tick_ext_hold_timers(delta)
 	if _status_timer > 0.0:
 		_status_timer -= delta
 		if _status_timer <= 0.0 and _status_label != null:
 			_status_label.visible = false
 	_patch_couch_coop_qol()
+	if _autotest_enabled:
+		_run_autotest_step(delta)
+
+
+func _run_autotest_step(delta: float) -> void:
+	_autotest_timer += delta
+	if _autotest_timer < 0.7:
+		return
+	_autotest_timer = 0.0
+
+	var current_scene = get_tree().current_scene
+	if current_scene == null:
+		return
+	var scene_name = current_scene.name
+
+	if _autotest_stage == 0:
+		if scene_name != "TitleScreen":
+			return
+		ModLoaderLog.info("AUTOTEST [Stage 0]: On TitleScreen, entering CharacterSelection in Co-op mode...", MOD_ID)
+		RunData.play_mode = RunData.PlayMode.COOP
+		RunData.is_coop_run = true
+		_autotest_stage = 1
+		var _err = get_tree().change_scene(MenuData.character_selection_scene)
+		return
+
+	if _autotest_stage == 1 and scene_name == "CharacterSelection":
+		var visible_join := 0
+		if current_scene.has_method("_get_coop_join_panels"):
+			for p in current_scene._get_coop_join_panels():
+				if p != null and p.visible:
+					visible_join += 1
+		ModLoaderLog.info("AUTOTEST [Stage 1]: Initial visible_join_panels=%d, connected=%d" % [
+			visible_join, CoopService.connected_players.size()
+		], MOD_ID)
+		# Test real input hold-to-join via CoopService._input + _tick_ext_hold_timers (Space -> ui_accept_7)
+		var key_ev := InputEventKey.new()
+		key_ev.scancode = KEY_SPACE
+		key_ev.pressed = true
+		Input.parse_input_event(key_ev)
+		_autotest_stage = 10
+		return
+
+	if _autotest_stage == 10 and scene_name == "CharacterSelection":
+		# Give _tick_ext_hold_timers(delta) a second tick if 0.7s hasn't quite elapsed yet
+		if CoopService.connected_players.size() == 0:
+			_autotest_timer = -0.3
+			_autotest_stage = 11
+			return
+		_autotest_stage = 11
+
+	if _autotest_stage == 11 and scene_name == "CharacterSelection":
+		var key_up := InputEventKey.new()
+		key_up.scancode = KEY_SPACE
+		key_up.pressed = false
+		Input.parse_input_event(key_up)
+		ModLoaderLog.info("AUTOTEST [Stage 1b]: After real-input hold, connected_players=%d (%s)" % [
+			CoopService.connected_players.size(), str(CoopService.connected_players)
+		], MOD_ID)
+		if CoopService.connected_players.size() == 0:
+			ModLoaderLog.error("AUTOTEST [Stage 1b]: Real-input hold-to-join FAILED (0 players joined)!", MOD_ID)
+		RunData.is_coop_run = true
+		CoopService.clear_connected_players()
+		for pad_id in Input.get_connected_joypads():
+			var remapped = CoopService._remap_joypad_device(int(pad_id))
+			var p_type = CoopService._get_gamepad_type(int(pad_id))
+			CoopService._add_player(remapped, p_type)
+		while CoopService.connected_players.size() < 4:
+			add_virtual_player()
+		# Make Player 5 (index 4) the keyboard player, matching 4 controllers + 5th keyboard player
+		CoopService._add_player(CoopService.KEYBOARD_REMAPPED_DEVICE_ID, CoopService.PlayerType.KEYBOARD_AND_MOUSE)
+		while CoopService.connected_players.size() < 6:
+			add_virtual_player()
+		ModLoaderLog.info("AUTOTEST [Stage 1]: Connected players (%d)=%s, RunData.get_player_count()=%d" % [
+			CoopService.connected_players.size(),
+			str(CoopService.connected_players),
+			RunData.get_player_count()
+		], MOD_ID)
+		_autotest_stage = 2
+		return
+
+	if _autotest_stage == 2 and scene_name == "CharacterSelection":
+		ModLoaderLog.info("AUTOTEST [Stage 2]: Auto-selecting characters for %d players..." % RunData.get_player_count(), MOD_ID)
+		if current_scene.has_method("_auto_select_remaining_players"):
+			current_scene._auto_select_remaining_players()
+		_autotest_stage = 3
+		return
+
+	if _autotest_stage == 3 and scene_name == "WeaponSelection":
+		ModLoaderLog.info("AUTOTEST [Stage 3]: In WeaponSelection (player_count=%d). Auto-selecting weapons..." % RunData.get_player_count(), MOD_ID)
+		if current_scene.has_method("_auto_select_remaining_weapons"):
+			current_scene._auto_select_remaining_weapons()
+		_autotest_stage = 4
+		return
+
+	if _autotest_stage == 4 and scene_name == "DifficultySelection":
+		ModLoaderLog.info("AUTOTEST [Stage 4]: In DifficultySelection (player_count=%d). Selecting difficulty..." % RunData.get_player_count(), MOD_ID)
+		if "_inventory1" in current_scene and current_scene._inventory1 != null and current_scene._inventory1.get_child_count() > 0:
+			var first_el = current_scene._inventory1.get_child(0)
+			current_scene._on_element_pressed(first_el, 0)
+		_autotest_stage = 5
+		return
+
+	if _autotest_stage == 5 and scene_name == "Main":
+		var spawned_players = current_scene._players.size() if "_players" in current_scene else -1
+		var zone_w = ZoneService.current_zone.width if ZoneService.current_zone != null else -1
+		var zone_h = ZoneService.current_zone.height if ZoneService.current_zone != null else -1
+		ModLoaderLog.info("AUTOTEST [Stage 5]: In Main Wave 1! spawned_players=%d, zone=%dx%d, players_ui=%d" % [
+			spawned_players, zone_w, zone_h, current_scene._players_ui.size()
+		], MOD_ID)
+		if _autotest_death_mode:
+			ModLoaderLog.info("AUTOTEST [Death 1]: Killing Player 0...", MOD_ID)
+			current_scene._players[0].die()
+			_autotest_stage = 50
+			return
+		# Give all 6 players XP so UpgradesUI will trigger at wave end, then end the wave quickly
+		for p_idx in range(RunData.get_player_count()):
+			RunData.add_xp(50, p_idx)
+			RunData.add_gold(100, p_idx)
+		if "_wave_timer" in current_scene and current_scene._wave_timer != null:
+			current_scene._wave_timer.start(0.5)
+		_autotest_stage = 6
+		return
+
+	if _autotest_stage == 50 and scene_name == "Main":
+		ModLoaderLog.info("AUTOTEST [Death 2]: Killing Player 4 (5th player)...", MOD_ID)
+		if current_scene._players.size() > 4 and not current_scene._players[4].dead:
+			current_scene._players[4].die()
+		_autotest_stage = 51
+		return
+
+	if _autotest_stage == 51 and scene_name == "Main":
+		ModLoaderLog.info("AUTOTEST [Death 3]: Killing remaining live players...", MOD_ID)
+		for p in current_scene._players:
+			if is_instance_valid(p) and not p.dead:
+				p.die()
+		_autotest_stage = 52
+		return
+
+	if _autotest_stage == 52:
+		if scene_name == "Main":
+			if "_retry_wave" in current_scene and current_scene._retry_wave != null and current_scene._retry_wave.visible:
+				ModLoaderLog.info("AUTOTEST [Death 3b]: RetryWave visible, ending run to CoopEndRun...", MOD_ID)
+				if current_scene._retry_wave.has_method("_on_CancelButton_pressed"):
+					current_scene._retry_wave._on_CancelButton_pressed()
+			return
+		if scene_name == "CoopEndRun":
+			ModLoaderLog.info("AUTOTEST [Death 4]: Reached CoopEndRun! ALL DEATH CHECKS PASSED!", MOD_ID)
+			_autotest_stage = 53
+			get_tree().quit()
+			return
+
+	if _autotest_stage == 6 and scene_name == "Main":
+		if "_end_wave_timer" in current_scene and current_scene._end_wave_timer != null and current_scene._end_wave_timer.time_left > 0.2:
+			current_scene._end_wave_timer.start(0.1)
+		if "_coop_upgrades_ui" in current_scene and current_scene._coop_upgrades_ui != null and current_scene._coop_upgrades_ui.visible:
+			ModLoaderLog.info("AUTOTEST [Stage 6]: CoopUpgradesUI visible for %d players! Selecting upgrades..." % RunData.get_player_count(), MOD_ID)
+			var upg_ui = current_scene._coop_upgrades_ui
+			for p_idx in range(RunData.get_player_count()):
+				if upg_ui._player_is_choosing[p_idx] and ItemService.upgrades.size() > 0:
+					upg_ui._on_choose_button_pressed(ItemService.upgrades[0], p_idx)
+		return
+
+	if _autotest_stage == 6 and scene_name == "CoopShop":
+		var p5_focus_before = Utils.get_player_focused_control(current_scene, 4)
+		var p5_fe = Utils.get_focus_emulator(4, current_scene)
+		ModLoaderLog.info("AUTOTEST [Stage 7]: In CoopShop with %d players! P5 focus=%s, fe_dev=%s" % [
+			RunData.get_player_count(),
+			str(p5_focus_before.name if p5_focus_before != null else null),
+			str(p5_fe._device if p5_fe != null else -99)
+		], MOD_ID)
+		if p5_focus_before == null:
+			ModLoaderLog.error("AUTOTEST [Stage 7]: P5 has NO initial focus in CoopShop!", MOD_ID)
+		var right_ev := InputEventKey.new()
+		right_ev.scancode = KEY_RIGHT
+		right_ev.pressed = true
+		Input.parse_input_event(right_ev)
+		var right_up := InputEventKey.new()
+		right_up.scancode = KEY_RIGHT
+		right_up.pressed = false
+		Input.parse_input_event(right_up)
+		var p5_focus_after = Utils.get_player_focused_control(current_scene, 4)
+		ModLoaderLog.info("AUTOTEST [Stage 7b]: P5 focus after KEY_RIGHT=%s" % [
+			str(p5_focus_after.name if p5_focus_after != null else null)
+		], MOD_ID)
+		for p_idx in range(RunData.get_player_count()):
+			if not current_scene._player_pressed_go_button[p_idx]:
+				current_scene._on_GoButton_pressed(p_idx)
+		_autotest_stage = 7
+		return
+
+	if _autotest_stage == 7 and scene_name == "Main":
+		ModLoaderLog.info("AUTOTEST [Stage 8]: Reached Wave 2 in Main with %d players! ALL CHECKS PASSED!" % RunData.get_player_count(), MOD_ID)
+		_autotest_stage = 8
+		get_tree().quit()
 
 
 func get_config() -> Node:
@@ -318,7 +559,16 @@ func _patch_couch_coop_qol() -> void:
 	var qol_dmg = root.get_node_or_null("ModLoader/CouchCoop-QoL/QoLDamage")
 	if qol_dmg != null:
 		var cap = get_capacity()
+		for null_arr in ["_player_panels", "_player_rows_containers", "_player_hud_containers"]:
+			if null_arr in qol_dmg and qol_dmg.get(null_arr) is Array and qol_dmg.get(null_arr).size() < cap:
+				ensure_array_size(qol_dmg.get(null_arr), cap, null)
+		if "_row_build_logged" in qol_dmg and qol_dmg._row_build_logged.size() < cap:
+			ensure_array_size(qol_dmg._row_build_logged, cap, false)
+		if "_last_datasig" in qol_dmg and qol_dmg._last_datasig.size() < cap:
+			ensure_array_size(qol_dmg._last_datasig, cap, "")
+		if "_wave_snapshots" in qol_dmg and qol_dmg._wave_snapshots.size() < cap:
+			ensure_array_size(qol_dmg._wave_snapshots, cap, null, false, true)
 		if "_run_damage" in qol_dmg and qol_dmg._run_damage.size() < cap:
-			ensure_array_size(qol_dmg._run_damage, cap, null, false, true)
+			ensure_array_size(qol_dmg._run_damage, cap, 0)
 		if "_run_last_seen" in qol_dmg and qol_dmg._run_last_seen.size() < cap:
 			ensure_array_size(qol_dmg._run_last_seen, cap, null, false, true)

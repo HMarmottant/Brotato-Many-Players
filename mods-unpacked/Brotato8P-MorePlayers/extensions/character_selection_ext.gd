@@ -1,15 +1,15 @@
 extends "res://ui/menus/run/character_selection.gd"
 
-const CAPACITY = 16
+const CHAR_SEL_CAPACITY = 16
 
 var _extra_coop_join_panels := []
 var _extra_locked_panels := []
 
 
 func _enter_tree() -> void:
-	while _player_characters.size() < CAPACITY:
+	while _player_characters.size() < CHAR_SEL_CAPACITY:
 		_player_characters.push_back(null)
-	while ps_device_colors.size() < CAPACITY:
+	while ps_device_colors.size() < CHAR_SEL_CAPACITY:
 		ps_device_colors.push_back(4278767051)
 
 	var mp = _get_mp_service()
@@ -22,7 +22,7 @@ func _enter_tree() -> void:
 	_extra_coop_join_panels.clear()
 	_extra_locked_panels.clear()
 
-	for i in range(5, CAPACITY + 1):
+	for i in range(5, CHAR_SEL_CAPACITY + 1):
 		if join4 != null:
 			var j_clone = mp.clone_indexed_control(self, join4, "CoopJoinPanel", i, true)
 			if j_clone != null:
@@ -65,7 +65,9 @@ func _update_character_selection_player_count_ui() -> void:
 
 	var player_count: int = RunData.get_real_player_count() if RunData.has_method("get_real_player_count") else RunData.get_player_count()
 	var max_p: int = CoopService.get_max_players()
-	var visible_slots: int = int(min(max_p, max(4, player_count + 1)))
+	var connected_joypads: int = Input.get_connected_joypads().size()
+	var min_slots: int = 5 if max_p > 4 else 4
+	var visible_slots: int = int(min(max_p, max(min_slots, max(connected_joypads + 1, player_count + 1))))
 
 	var coop_join_panels := _get_coop_join_panels()
 	for player_index in range(coop_join_panels.size()):
@@ -136,8 +138,16 @@ func _setup_zone(zone_id: int) -> void:
 			panels[i]._update_bg()
 
 
+func _on_CoopButton_focus_entered() -> void:
+	var player_index = FocusEmulatorSignal.get_player_index(_coop_button)
+	if player_index < 0:
+		if RunData.is_coop_run and RunData.get_player_count() == 0 and _coop_button != null:
+			_coop_button.release_focus()
+		return
+	._on_CoopButton_focus_entered()
+
+
 func _input(event: InputEvent) -> void:
-	._input(event)
 	if not RunData.is_coop_run:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_F9:

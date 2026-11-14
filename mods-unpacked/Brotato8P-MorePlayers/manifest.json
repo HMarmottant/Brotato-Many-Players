@@ -34,6 +34,8 @@
 				"res://singletons/coop_service.gd",
 				"res://singletons/input_service.gd",
 				"res://singletons/run_data.gd",
+				"res://singletons/progress_data_loader_v3.gd",
+				"res://singletons/debug_service.gd",
 				"res://singletons/utils.gd",
 				"res://singletons/temp_stats.gd",
 				"res://singletons/linked_stats.gd",

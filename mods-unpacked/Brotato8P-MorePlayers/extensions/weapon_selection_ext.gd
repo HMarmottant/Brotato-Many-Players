@@ -1,6 +1,6 @@
 extends "res://ui/menus/run/weapon_selection.gd"
 
-const CAPACITY = 16
+const WEAPON_SEL_CAPACITY = 16
 
 var _extra_locked_panels := []
 
@@ -12,7 +12,7 @@ func _enter_tree() -> void:
 
 	var locked4 = get_node_or_null("%LockedPanel4")
 	_extra_locked_panels.clear()
-	for i in range(5, CAPACITY + 1):
+	for i in range(5, WEAPON_SEL_CAPACITY + 1):
 		if locked4 != null:
 			var l_clone = mp.clone_indexed_control(self, locked4, "LockedPanel", i, true)
 			if l_clone != null:
@@ -65,7 +65,6 @@ func _apply_compact_weapon_selection_layout(p_count: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	._input(event)
 	if not RunData.is_coop_run:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_F9:

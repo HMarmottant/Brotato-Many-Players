@@ -58,9 +58,9 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
-	RunData._clamp_player_count_to_4 = false
 	if RunData.is_coop_run != is_coop_ui:
 		return
+	RunData._clamp_player_count_to_4 = false
 
 	var player_count: int = RunData.get_player_count()
 	_ensure_upgrade_arrays(max(CAPACITY, player_count))
@@ -91,6 +91,8 @@ func _ready() -> void:
 				_popup_manager.add_stat_popup(stat_popup, player_index)
 
 			if RunData.is_coop_run:
+				if "_coop_player_label" in player_container and player_container._coop_player_label != null:
+					player_container._coop_player_label.player_index = player_index
 				player_container.focus_emulator = Utils.get_focus_emulator(player_index, self)
 				_popup_manager.connect_stats_container(player_container.primary_stats_container)
 				_popup_manager.connect_stats_container(player_container.secondary_stats_container)

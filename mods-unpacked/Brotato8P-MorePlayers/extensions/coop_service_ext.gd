@@ -20,6 +20,9 @@ const EXTRA_PLAYER_COLORS = [
 ]
 
 
+var _ext_hold_timers := {}
+
+
 func _enter_tree() -> void:
 	_ensure_player_colors()
 
@@ -56,7 +59,7 @@ func get_player_color(player_index: int, value := 1.0) -> Color:
 
 func get_remapped_player_device(player_index: int) -> int:
 	if player_index < 0 or player_index >= connected_players.size():
-		return INVALID_DEVICE_ID
+		return -1
 	var root = get_tree().get_root() if is_inside_tree() else null
 	if root != null:
 		var mp = root.get_node_or_null("ModLoader/Brotato8P-MorePlayers/MPService")
@@ -87,6 +90,9 @@ func _unmap_joypad_device(remapped_device: int) -> int:
 
 
 func _input(event: InputEvent) -> void:
+	# Clear parent _hold_timers populated by multilevel _input so parent _process is a no-op
+	_hold_timers.clear()
+
 	var device_to_add = event.device
 	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
 		device_to_add = _remap_joypad_device(event.device)
@@ -94,13 +100,21 @@ func _input(event: InputEvent) -> void:
 		device_to_add = KEYBOARD_REMAPPED_DEVICE_ID
 
 	if event is InputEventKey:
+		var extra_kb_enabled := false
+		var root = get_tree().get_root() if is_inside_tree() else null
+		if root != null:
+			var mp = root.get_node_or_null("ModLoader/Brotato8P-MorePlayers/MPService")
+			if mp != null and mp.has_method("is_extra_keyboard_enabled"):
+				extra_kb_enabled = mp.is_extra_keyboard_enabled()
+
 		# Check if this key matches one of the split-keyboard devices 8..11
 		var matched_split_device := -1
-		for split_dev in range(8, 12):
-			if InputMap.has_action("ui_accept_%s" % split_dev) and event.is_action_pressed("ui_accept_%s" % split_dev):
-				if not is_device_assigned(split_dev):
-					matched_split_device = split_dev
-					break
+		if extra_kb_enabled:
+			for split_dev in range(8, 12):
+				if InputMap.has_action("ui_accept_%s" % split_dev) and event.is_action_pressed("ui_accept_%s" % split_dev):
+					if not is_device_assigned(split_dev):
+						matched_split_device = split_dev
+						break
 		if matched_split_device >= 0:
 			device_to_add = matched_split_device
 		elif DebugService.coop_multiple_keyboard_inputs:
@@ -110,26 +124,60 @@ func _input(event: InputEvent) -> void:
 
 	if not Utils.on_nintendo_nx_or_ounce:
 		var action_name = "ui_accept_%s" % device_to_add
-		if InputMap.has_action(action_name) and event.is_action_pressed(action_name) and not _hold_timers.has(device_to_add):
-			_hold_timers[device_to_add] = 0.0
+		var is_accept_pressed := InputMap.has_action(action_name) and event.is_action_pressed(action_name)
+		if not is_accept_pressed and event is InputEventJoypadButton and event.pressed:
+			# Fallback for DirectInput / Switch Pro / DualSense controllers where South/East face button is button 0 or 1
+			if event.button_index == JOY_BUTTON_0 or event.button_index == JOY_BUTTON_1:
+				is_accept_pressed = true
+		if is_accept_pressed and not _ext_hold_timers.has(device_to_add):
+			_ext_hold_timers[device_to_add] = 0.0
 			set_process(true)
 
 
-func _process(delta: float) -> void:
+func _is_device_accept_held(device: int) -> bool:
+	var action_name = "ui_accept_%s" % device
+	if InputMap.has_action(action_name) and Input.is_action_pressed(action_name):
+		return true
+	var is_kb_device: bool = (device == KEYBOARD_REMAPPED_DEVICE_ID) or (device >= 8 and device < 16) or (device >= 26)
+	if not is_kb_device:
+		var raw_dev = _unmap_joypad_device(device)
+		if Input.is_joy_button_pressed(raw_dev, JOY_BUTTON_0) or Input.is_joy_button_pressed(raw_dev, JOY_BUTTON_1):
+			return true
+	return false
+
+
+func _update_ext_connection_progress() -> void:
+	connection_progress.clear()
+	for hold_time in _ext_hold_timers.values():
+		connection_progress.push_back(hold_time / HOLD_DURATION)
+	emit_signal("connection_progress_updated", connection_progress)
+
+
+func _process(_delta: float) -> void:
+	# Derived _process runs before base coop_service._process() in Godot 3.x.
+	# Clear vanilla _hold_timers so base _process() never duplicates _add_player().
+	_hold_timers.clear()
+
+
+func _tick_ext_hold_timers(delta: float) -> void:
+	_hold_timers.clear()
+	if _ext_hold_timers.empty():
+		return
 	if not listening_for_inputs or not _can_add_new_device():
-		_hold_timers.clear()
+		_ext_hold_timers.clear()
+		_update_ext_connection_progress()
+		return
 
-	for device in _hold_timers.keys():
-		var action_name = "ui_accept_%s" % device
-		if not InputMap.has_action(action_name) or not Input.is_action_pressed(action_name) or is_device_assigned(device):
-			var _erased = _hold_timers.erase(device)
+	for device in _ext_hold_timers.keys():
+		if not _is_device_accept_held(device) or is_device_assigned(device):
+			var _erased = _ext_hold_timers.erase(device)
 			continue
-		_hold_timers[device] += delta
-		if _hold_timers[device] < HOLD_DURATION:
+		_ext_hold_timers[device] += delta
+		if _ext_hold_timers[device] < HOLD_DURATION:
 			continue
 
-		var _erased = _hold_timers.erase(device)
-		_update_connection_progress()
+		var _erased = _ext_hold_timers.erase(device)
+		_update_ext_connection_progress()
 
 		var is_kb_device: bool = (device == KEYBOARD_REMAPPED_DEVICE_ID) or (device >= 8 and device < 16) or (device >= 26)
 		var unmapped_device = _unmap_joypad_device(device)
@@ -146,9 +194,7 @@ func _process(delta: float) -> void:
 			_add_player(device, PlayerType.GAMEPAD_XBOX)
 		break
 
-	_update_connection_progress()
-	if _hold_timers.empty():
-		set_process(false)
+	_update_ext_connection_progress()
 
 
 func _get_next_free_debug_device() -> int:

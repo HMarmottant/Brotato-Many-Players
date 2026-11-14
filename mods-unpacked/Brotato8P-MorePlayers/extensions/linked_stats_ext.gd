@@ -1,14 +1,14 @@
 extends "res://singletons/linked_stats.gd"
 
-const CAPACITY = 16
+const LINKED_CAPACITY = 16
 
 
 func _enter_tree() -> void:
-	_ensure_linked_capacity(CAPACITY)
+	_ensure_linked_capacity(LINKED_CAPACITY)
 
 
 func _ready() -> void:
-	_ensure_linked_capacity(CAPACITY)
+	_ensure_linked_capacity(LINKED_CAPACITY)
 
 
 func _ensure_linked_capacity(min_size: int) -> void:

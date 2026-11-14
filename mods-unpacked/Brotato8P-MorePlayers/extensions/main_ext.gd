@@ -37,6 +37,36 @@ func _ensure_main_arrays(cap: int) -> void:
 		while arr.size() < cap:
 			arr.push_back("")
 
+	# Compatibility with _wl-ImprovedTooltips if installed
+	if "_wl_track_player_values" in self and get("_wl_track_player_values") is Array:
+		var arr: Array = get("_wl_track_player_values")
+		while arr.size() < cap:
+			arr.push_back({
+				"gold": 0,
+				"kill": 0,
+				"burn_kill": 0,
+				"crit_kill": 0,
+				"evol_kill": 0,
+				"muta_kill": 0,
+			})
+	if "_wl_track_next_boost" in self and get("_wl_track_next_boost") is Array:
+		var arr: Array = get("_wl_track_next_boost")
+		while arr.size() < cap:
+			arr.push_back(1)
+	if "_wl_track_hits" in self and get("_wl_track_hits") is Array:
+		var arr: Array = get("_wl_track_hits")
+		while arr.size() < cap:
+			arr.push_back(0)
+	for wl_float_arr in ["_wl_track_hit_free", "_wl_track_hit_time", "_wl_track_consumables"]:
+		if wl_float_arr in self and get(wl_float_arr) is Array:
+			var arr: Array = get(wl_float_arr)
+			while arr.size() < cap:
+				arr.push_back(0.0)
+
+
+func _wl_is_valid_player_index(player_index: int) -> bool:
+	return player_index >= 0 and player_index < RunData.get_player_count()
+
 
 func _enter_tree() -> void:
 	var p_count: int = RunData.get_real_player_count() if RunData.has_method("get_real_player_count") else RunData.get_player_count()
@@ -48,6 +78,10 @@ func _enter_tree() -> void:
 		mp.controlled_virtual_player_index = -1
 
 	_clone_hud_and_world_ui_nodes(cap)
+
+
+func _ready() -> void:
+	pass
 
 
 func _register_unique(node: Node) -> void:
@@ -88,12 +122,18 @@ func _clone_hud_and_world_ui_nodes(cap: int) -> void:
 			if lc4.get_parent().get_node_or_null(lc_name) == null:
 				var lc_clone = lc4.duplicate()
 				lc_clone.name = lc_name
+				var lb_src = lc4.get_node_or_null("UILifeBarP4")
 				var lb = lc_clone.get_node_or_null("UILifeBarP4")
 				if lb != null:
 					lb.name = "UILifeBarP%d" % i
+					if lb.get_node_or_null("MarginContainer") == null and lb_src != null and lb_src.get_node_or_null("MarginContainer") != null:
+						lb.add_child(lb_src.get_node("MarginContainer").duplicate())
+				var xb_src = lc4.get_node_or_null("UIXPBarP4")
 				var xb = lc_clone.get_node_or_null("UIXPBarP4")
 				if xb != null:
 					xb.name = "UIXPBarP%d" % i
+					if xb.get_node_or_null("MarginContainer") == null and xb_src != null and xb_src.get_node_or_null("MarginContainer") != null:
+						xb.add_child(xb_src.get_node("MarginContainer").duplicate())
 				var gd = lc_clone.get_node_or_null("UIGoldP4")
 				if gd != null:
 					gd.name = "UIGoldP%d" % i
@@ -106,6 +146,7 @@ func _clone_hud_and_world_ui_nodes(cap: int) -> void:
 
 func _on_EntitySpawner_players_spawned(players: Array) -> void:
 	_ensure_main_arrays(max(CAPACITY, players.size()))
+	_clone_hud_and_world_ui_nodes(max(CAPACITY, players.size()))
 	._on_EntitySpawner_players_spawned(players)
 	if players.size() > 4:
 		call_deferred("_arrange_multiplayer_hud", players.size())

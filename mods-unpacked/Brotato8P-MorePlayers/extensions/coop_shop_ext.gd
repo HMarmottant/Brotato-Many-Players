@@ -1,6 +1,6 @@
 extends "res://ui/menus/shop/coop_shop.gd"
 
-const CAPACITY = 16
+const COOP_SHOP_CAPACITY = 16
 
 var _extra_player_containers := []
 var _extra_stat_popups := []
@@ -25,11 +25,12 @@ func _enter_tree() -> void:
 	_extra_player_containers.clear()
 	_extra_stat_popups.clear()
 
-	for i in range(5, CAPACITY + 1):
+	var player_count: int = RunData.get_player_count()
+	for i in range(5, COOP_SHOP_CAPACITY + 1):
 		if c4 != null:
 			var c_clone = mp.clone_indexed_control(self, c4, "CoopShopPlayerContainer", i, true)
 			if c_clone != null:
-				c_clone.visible = false
+				c_clone.visible = (i - 1) < player_count
 				_extra_player_containers.push_back(c_clone)
 		if sp4 != null:
 			var sp_clone = mp.clone_indexed_control(self, sp4, "StatPopup", i, true)
@@ -46,6 +47,10 @@ func _ready() -> void:
 		var c = _get_coop_player_container(i)
 		if c != null:
 			c.visible = i < player_count
+
+	for i in range(4, player_count):
+		if Utils.get_player_focused_control(self, i) == null:
+			Utils.focus_player_control(_get_default_focus_control(i), i)
 
 	if player_count > 4:
 		call_deferred("_apply_coop_shop_layout", player_count)
