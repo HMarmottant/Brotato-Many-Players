@@ -1,0 +1,85 @@
+extends "res://ui/menus/shop/coop_shop.gd"
+
+const CAPACITY = 16
+
+var _extra_player_containers := []
+var _extra_stat_popups := []
+
+
+func _get_mp_service() -> Node:
+	var tree = get_tree()
+	if tree == null or tree.get_root() == null:
+		return null
+	return tree.get_root().get_node_or_null("ModLoader/Brotato8P-MorePlayers/MPService")
+
+
+func _enter_tree() -> void:
+	var mp = _get_mp_service()
+	if mp == null:
+		return
+
+	var c4 = get_node_or_null("%CoopShopPlayerContainer4")
+	var sp4 = get_node_or_null("%StatPopup4")
+	var fe4 = get_node_or_null("FocusEmulator4")
+
+	_extra_player_containers.clear()
+	_extra_stat_popups.clear()
+
+	for i in range(5, CAPACITY + 1):
+		if c4 != null:
+			var c_clone = mp.clone_indexed_control(self, c4, "CoopShopPlayerContainer", i, true)
+			if c_clone != null:
+				c_clone.visible = false
+				_extra_player_containers.push_back(c_clone)
+		if sp4 != null:
+			var sp_clone = mp.clone_indexed_control(self, sp4, "StatPopup", i, true)
+			if sp_clone != null:
+				_extra_stat_popups.push_back(sp_clone)
+		if fe4 != null:
+			mp.clone_focus_emulator(self, fe4, i)
+
+
+func _ready() -> void:
+	var player_count: int = RunData.get_player_count()
+	var total_containers: int = 4 + _extra_player_containers.size()
+	for i in range(4, total_containers):
+		var c = _get_coop_player_container(i)
+		if c != null:
+			c.visible = i < player_count
+
+	if player_count > 4:
+		call_deferred("_apply_coop_shop_layout", player_count)
+
+
+func _apply_coop_shop_layout(player_count: int) -> void:
+	if _player_container1 == null:
+		return
+	var hbox = _player_container1.get_parent()
+	if not (hbox is Control):
+		return
+	if hbox is HBoxContainer:
+		hbox.add_constant_override("separation", 6 if player_count > 4 else 16)
+	var scale_x: float = clamp(4.0 / float(player_count), 0.24, 1.0)
+	hbox.rect_scale = Vector2(scale_x, scale_x)
+	hbox.rect_position = Vector2(0.0, (1080.0 - 1080.0 * scale_x) * 0.5)
+	hbox.rect_size = Vector2(1920.0 / scale_x, 1080.0)
+
+
+func _get_coop_player_container(player_index: int) -> CoopShopPlayerContainer:
+	_find_nodes()
+	if player_index < 4:
+		return [_player_container1, _player_container2, _player_container3, _player_container4][player_index]
+	var extra_idx := player_index - 4
+	if extra_idx >= 0 and extra_idx < _extra_player_containers.size():
+		return _extra_player_containers[extra_idx]
+	return _player_container4
+
+
+func _get_stat_popup(player_index: int) -> StatPopup:
+	_find_nodes()
+	if player_index < 4:
+		return [_stat_popup1, _stat_popup2, _stat_popup3, _stat_popup4][player_index]
+	var extra_idx := player_index - 4
+	if extra_idx >= 0 and extra_idx < _extra_stat_popups.size():
+		return _extra_stat_popups[extra_idx]
+	return _stat_popup4
