@@ -82,8 +82,8 @@ func _copy_device_actions() -> void:
 					new_event.axis_value = event.axis_value
 					add_action(action_name, remapped_device, deadzone, new_event)
 
-		# Ensure empty actions exist for virtual/split-keyboard devices 8..15 and 26..31
-		for v_dev in range(8, 32):
+		# Ensure empty actions exist for virtual/split-keyboard devices 8..15 and 26..32
+		for v_dev in range(8, 33):
 			var new_action_name = action_name + "_" + str(v_dev)
 			if not InputMap.has_action(new_action_name):
 				InputMap.add_action(new_action_name, deadzone)

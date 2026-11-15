@@ -40,7 +40,8 @@ func _enter_tree() -> void:
 	_extra_player_containers.clear()
 	_extra_stat_popups.clear()
 
-	for i in range(5, CAPACITY + 1):
+	var player_count: int = RunData.get_real_player_count() if RunData.has_method("get_real_player_count") else RunData.get_player_count()
+	for i in range(5, min(CAPACITY, player_count) + 1):
 		if c4 != null:
 			var c_clone = mp.clone_indexed_control(self, c4, "UpgradesUIPlayerContainer", i, true)
 			if c_clone != null:

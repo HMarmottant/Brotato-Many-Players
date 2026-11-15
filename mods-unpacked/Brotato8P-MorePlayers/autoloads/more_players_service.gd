@@ -2,7 +2,7 @@ extends Node
 
 const MOD_ID = "Brotato8P-MorePlayers"
 const ARRAY_CAPACITY = 16
-const MAX_REMAPPED_DEVICE_ID = 32
+const MAX_REMAPPED_DEVICE_ID = 33
 const HIGH_GAMEPAD_OFFSET = 10 # Physical joypads 6..15 map to remapped 16..25
 const VIRTUAL_DEVICE_BASE = 8  # Virtual/extra-keyboard devices use 8..15 and 26..31
 
@@ -32,8 +32,16 @@ var _status_label: Label = null
 var _status_timer := 0.0
 var _autotest_enabled := false
 var _autotest_death_mode := false
+var _autotest_stress_mode := false
+var _autotest_long_mode := false
+var _autotest_target_players := 6
 var _autotest_stage := 0
 var _autotest_timer := 0.0
+var _autotest_wave_elapsed := 0.0
+var _autotest_midwave_killed := false
+var _autotest_long_wave_started := false
+var _autotest_long_rounds_completed := 0
+var _autotest_long_total_items_bought := 0
 var _logged_joy_events := 0
 
 
@@ -44,10 +52,16 @@ func _ready() -> void:
 	Input.connect("joy_connection_changed", self, "_on_joy_connection_changed")
 	call_deferred("_patch_couch_coop_qol")
 	var at_env := OS.get_environment("BROTATO_8P_AUTOTEST")
-	if at_env == "1" or at_env == "2":
+	if at_env == "1" or at_env == "2" or at_env == "3" or at_env == "4":
 		_autotest_enabled = true
 		_autotest_death_mode = (at_env == "2")
-		ModLoaderLog.info("AUTOTEST mode enabled (death_mode=%s)" % str(_autotest_death_mode), MOD_ID)
+		_autotest_stress_mode = (at_env == "3")
+		_autotest_long_mode = (at_env == "4")
+		if _autotest_long_mode:
+			_autotest_target_players = 16
+		ModLoaderLog.info("AUTOTEST mode enabled (death_mode=%s, stress_mode=%s, long_mode=%s, target_players=%d)" % [
+			str(_autotest_death_mode), str(_autotest_stress_mode), str(_autotest_long_mode), _autotest_target_players
+		], MOD_ID)
 
 
 func _input(event: InputEvent) -> void:
@@ -113,12 +127,32 @@ func _process(delta: float) -> void:
 			_status_label.visible = false
 	_patch_couch_coop_qol()
 	if _autotest_enabled:
+		if _autotest_stress_mode and _autotest_stage == 60:
+			var sc = get_tree().current_scene
+			if sc != null and sc.name == "Main" and "_players" in sc:
+				for i in range(sc._players.size()):
+					var p = sc._players[i]
+					if is_instance_valid(p) and not p.dead and i != 2:
+						p.max_stats.health = max(p.max_stats.health, 500)
+						p.current_stats.health = p.max_stats.health
+		elif _autotest_long_mode and _autotest_stage == 70:
+			var sc = get_tree().current_scene
+			if sc != null and sc.name == "Main" and "_players" in sc and sc._players.size() > 0:
+				var p0 = sc._players[0]
+				if is_instance_valid(p0):
+					p0.max_stats.health = max(p0.max_stats.health, 1)
+					p0.current_stats.health = 1
+					if "invulnerable" in p0:
+						p0.invulnerable = true
+					elif p0.has_method("set_invulnerable"):
+						p0.set_invulnerable(true)
 		_run_autotest_step(delta)
 
 
 func _run_autotest_step(delta: float) -> void:
 	_autotest_timer += delta
-	if _autotest_timer < 0.7:
+	var step_interval := 0.25 if _autotest_long_mode else 0.7
+	if _autotest_timer < step_interval:
 		return
 	_autotest_timer = 0.0
 
@@ -182,8 +216,9 @@ func _run_autotest_step(delta: float) -> void:
 			add_virtual_player()
 		# Make Player 5 (index 4) the keyboard player, matching 4 controllers + 5th keyboard player
 		CoopService._add_player(CoopService.KEYBOARD_REMAPPED_DEVICE_ID, CoopService.PlayerType.KEYBOARD_AND_MOUSE)
-		while CoopService.connected_players.size() < 6:
-			add_virtual_player()
+		while CoopService.connected_players.size() < _autotest_target_players:
+			if not add_virtual_player():
+				break
 		ModLoaderLog.info("AUTOTEST [Stage 1]: Connected players (%d)=%s, RunData.get_player_count()=%d" % [
 			CoopService.connected_players.size(),
 			str(CoopService.connected_players),
@@ -208,6 +243,8 @@ func _run_autotest_step(delta: float) -> void:
 
 	if _autotest_stage == 4 and scene_name == "DifficultySelection":
 		ModLoaderLog.info("AUTOTEST [Stage 4]: In DifficultySelection (player_count=%d). Selecting difficulty..." % RunData.get_player_count(), MOD_ID)
+		if _autotest_stress_mode:
+			_prepare_stress_loadout()
 		if "_inventory1" in current_scene and current_scene._inventory1 != null and current_scene._inventory1.get_child_count() > 0:
 			var first_el = current_scene._inventory1.get_child(0)
 			current_scene._on_element_pressed(first_el, 0)
@@ -225,6 +262,25 @@ func _run_autotest_step(delta: float) -> void:
 			ModLoaderLog.info("AUTOTEST [Death 1]: Killing Player 0...", MOD_ID)
 			current_scene._players[0].die()
 			_autotest_stage = 50
+			return
+		if _autotest_stress_mode:
+			_autotest_wave_elapsed = 0.0
+			_autotest_midwave_killed = false
+			var total_w := 0
+			var total_it := 0
+			for p_idx in range(RunData.get_player_count()):
+				total_w += RunData.get_player_weapons(p_idx).size()
+				total_it += RunData.get_player_items(p_idx).size()
+			ModLoaderLog.info("AUTOTEST [Stress Wave %d]: Running full wave! total_weapons=%d, total_items=%d" % [
+				RunData.current_wave, total_w, total_it
+			], MOD_ID)
+			_autotest_stage = 60
+			return
+		if _autotest_long_mode:
+			_autotest_long_wave_started = false
+			_autotest_long_rounds_completed = 0
+			_autotest_long_total_items_bought = 0
+			_autotest_stage = 70
 			return
 		# Give all 6 players XP so UpgradesUI will trigger at wave end, then end the wave quickly
 		for p_idx in range(RunData.get_player_count()):
@@ -263,6 +319,110 @@ func _run_autotest_step(delta: float) -> void:
 			get_tree().quit()
 			return
 
+	if _autotest_stage == 60:
+		if scene_name == "CoopShop":
+			ModLoaderLog.info("AUTOTEST [Stress]: Wave 10 finished -> entered CoopShop directly!", MOD_ID)
+			_autotest_stage = 6
+			return
+		if scene_name != "Main":
+			return
+		_autotest_wave_elapsed += 0.7
+		# Heal players slightly if needed so we survive the full stress round, except P2 who we test killing mid-wave
+		for i in range(current_scene._players.size()):
+			var p = current_scene._players[i]
+			if is_instance_valid(p) and not p.dead and i != 2:
+				p.current_stats.health = max(p.current_stats.health, p.max_stats.health)
+		if int(_autotest_wave_elapsed * 10) % 50 < 7:
+			var tl: float = current_scene._wave_timer.time_left if ("_wave_timer" in current_scene and current_scene._wave_timer != null) else -1.0
+			ModLoaderLog.info("AUTOTEST [Stress Heartbeat]: elapsed=%.1fs, wave_time_left=%.1fs" % [_autotest_wave_elapsed, tl], MOD_ID)
+		if not _autotest_midwave_killed and _autotest_wave_elapsed >= 8.0 and current_scene._players.size() > 2:
+			_autotest_midwave_killed = true
+			ModLoaderLog.info("AUTOTEST [Stress Mid-Wave]: Testing mid-wave death of Player 2...", MOD_ID)
+			if is_instance_valid(current_scene._players[2]) and not current_scene._players[2].dead:
+				current_scene._players[2].die()
+		if "_retry_wave" in current_scene and current_scene._retry_wave != null and current_scene._retry_wave.visible:
+			ModLoaderLog.error("AUTOTEST [Stress]: RetryWave appeared unexpectedly (all players died)!", MOD_ID)
+			get_tree().quit()
+			return
+		if "_coop_upgrades_ui" in current_scene and current_scene._coop_upgrades_ui != null and current_scene._coop_upgrades_ui.visible:
+			_autotest_stage = 6
+		return
+
+	if _autotest_stage == 70:
+		if scene_name == "Main":
+			if not _autotest_long_wave_started:
+				_autotest_long_wave_started = true
+				var p_count: int = RunData.get_player_count()
+				ModLoaderLog.info("AUTOTEST [Long Wave %d/20]: Starting accelerated wave (%d players, P1 HP=1)" % [
+					RunData.current_wave, p_count
+				], MOD_ID)
+				for p_idx in range(p_count):
+					RunData.add_xp(100, p_idx)
+					RunData.add_gold(2000, p_idx)
+				if "_wave_timer" in current_scene and current_scene._wave_timer != null and current_scene._wave_timer.time_left > 1.0:
+					current_scene._wave_timer.start(1.0)
+			if "_end_wave_timer" in current_scene and current_scene._end_wave_timer != null and current_scene._end_wave_timer.time_left > 0.2:
+				current_scene._end_wave_timer.start(0.1)
+			if "_coop_upgrades_ui" in current_scene and current_scene._coop_upgrades_ui != null and current_scene._coop_upgrades_ui.visible:
+				var upg_ui = current_scene._coop_upgrades_ui
+				ModLoaderLog.info("AUTOTEST [Long Upgrades Wave %d]: CoopUpgradesUI visible, choosing upgrades..." % RunData.current_wave, MOD_ID)
+				for p_idx in range(RunData.get_player_count()):
+					if p_idx < upg_ui._player_is_choosing.size() and upg_ui._player_is_choosing[p_idx] and ItemService.upgrades.size() > 0:
+						upg_ui._on_choose_button_pressed(ItemService.upgrades[0], p_idx)
+				ModLoaderLog.info("AUTOTEST [Long Upgrades Wave %d]: Done choosing upgrades" % RunData.current_wave, MOD_ID)
+			if "_retry_wave" in current_scene and current_scene._retry_wave != null and current_scene._retry_wave.visible:
+				ModLoaderLog.error("AUTOTEST [Long]: RetryWave appeared unexpectedly on Wave %d!" % RunData.current_wave, MOD_ID)
+				get_tree().quit()
+			return
+
+		if scene_name == "CoopEndRun":
+			ModLoaderLog.info("AUTOTEST [Long]: Reached CoopEndRun at Wave %d! rounds_completed=%d, total_items_bought=%d. ALL 20-ROUND 16P CHECKS PASSED!" % [
+				RunData.current_wave, _autotest_long_rounds_completed, _autotest_long_total_items_bought
+			], MOD_ID)
+			_autotest_stage = 71
+			get_tree().quit()
+			return
+
+		if scene_name == "CoopShop":
+			_autotest_long_rounds_completed += 1
+			var p_count: int = RunData.get_player_count()
+			var bought_this_round := 0
+			var safety := 0
+			while bought_this_round < 10 and safety < 64:
+				var p_idx: int = safety % p_count
+				safety += 1
+				RunData.add_gold(2000, p_idx)
+				var cont = current_scene._get_coop_player_container(p_idx)
+				if cont == null or cont.shop_items_container == null:
+					continue
+				var sic = cont.shop_items_container
+				var bought_one := false
+				for si in sic._shop_items:
+					if is_instance_valid(si) and si.active:
+						sic.update_buttons_color()
+						sic.on_shop_item_buy_button_pressed(si)
+						bought_this_round += 1
+						_autotest_long_total_items_bought += 1
+						bought_one = true
+						break
+				if not bought_one and cont.has_method("_on_RerollButton_pressed"):
+					cont._on_RerollButton_pressed()
+			ModLoaderLog.info("AUTOTEST [Long Shop %d/20]: Wave %d bought %d items (total=%d). Advancing..." % [
+				_autotest_long_rounds_completed, RunData.current_wave, bought_this_round, _autotest_long_total_items_bought
+			], MOD_ID)
+			if _autotest_long_rounds_completed >= 20 or RunData.current_wave >= 20:
+				ModLoaderLog.info("AUTOTEST [Long]: Completed %d rounds with %d players and %d total items bought! ALL 20-ROUND 16P CHECKS PASSED!" % [
+					_autotest_long_rounds_completed, p_count, _autotest_long_total_items_bought
+				], MOD_ID)
+				_autotest_stage = 71
+				get_tree().quit()
+				return
+			_autotest_long_wave_started = false
+			for p_idx in range(p_count):
+				if p_idx < current_scene._player_pressed_go_button.size() and not current_scene._player_pressed_go_button[p_idx]:
+					current_scene._on_GoButton_pressed(p_idx)
+			return
+
 	if _autotest_stage == 6 and scene_name == "Main":
 		if "_end_wave_timer" in current_scene and current_scene._end_wave_timer != null and current_scene._end_wave_timer.time_left > 0.2:
 			current_scene._end_wave_timer.start(0.1)
@@ -284,17 +444,18 @@ func _run_autotest_step(delta: float) -> void:
 		], MOD_ID)
 		if p5_focus_before == null:
 			ModLoaderLog.error("AUTOTEST [Stage 7]: P5 has NO initial focus in CoopShop!", MOD_ID)
-		var right_ev := InputEventKey.new()
-		right_ev.scancode = KEY_RIGHT
-		right_ev.pressed = true
-		Input.parse_input_event(right_ev)
-		var right_up := InputEventKey.new()
-		right_up.scancode = KEY_RIGHT
-		right_up.pressed = false
-		Input.parse_input_event(right_up)
-		var p5_focus_after = Utils.get_player_focused_control(current_scene, 4)
-		ModLoaderLog.info("AUTOTEST [Stage 7b]: P5 focus after KEY_RIGHT=%s" % [
-			str(p5_focus_after.name if p5_focus_after != null else null)
+		RunData.add_gold(1000, 4)
+		var p5_cont = current_scene._get_coop_player_container(4)
+		var p5_si0 = p5_cont.shop_items_container._shop_items[0]
+		p5_cont.shop_items_container.update_buttons_color()
+		p5_cont.shop_items_container.on_shop_item_buy_button_pressed(p5_si0)
+		var p5_focus_after_buy = Utils.get_player_focused_control(current_scene, 4)
+		ModLoaderLog.info("AUTOTEST [Stage 7b]: After P5 buy item0: active=%s, btn_disabled=%s, btn_focus_mode=%d, focus=%s (same=%s)" % [
+			str(p5_si0.active),
+			str(p5_si0._button.disabled),
+			p5_si0._button.focus_mode,
+			str(p5_focus_after_buy.name if p5_focus_after_buy != null else null),
+			str(p5_focus_after_buy == p5_si0._button)
 		], MOD_ID)
 		for p_idx in range(RunData.get_player_count()):
 			if not current_scene._player_pressed_go_button[p_idx]:
@@ -303,9 +464,35 @@ func _run_autotest_step(delta: float) -> void:
 		return
 
 	if _autotest_stage == 7 and scene_name == "Main":
-		ModLoaderLog.info("AUTOTEST [Stage 8]: Reached Wave 2 in Main with %d players! ALL CHECKS PASSED!" % RunData.get_player_count(), MOD_ID)
+		ModLoaderLog.info("AUTOTEST [Stage 8]: Reached Wave %d in Main with %d players! ALL CHECKS PASSED!" % [
+			RunData.current_wave, RunData.get_player_count()
+		], MOD_ID)
 		_autotest_stage = 8
 		get_tree().quit()
+
+
+func _prepare_stress_loadout() -> void:
+	RunData.current_wave = 10
+	var p_count: int = RunData.get_player_count()
+	var chars: Array = ItemService.characters
+	var weapons: Array = ItemService.weapons
+	var items: Array = ItemService.items
+	for p_idx in range(p_count):
+		if chars.size() > 0:
+			var ch = chars[(p_idx * 3) % chars.size()]
+			RunData.players_data[p_idx].current_character = ch
+		var w_idx := p_idx * 2
+		while RunData.get_player_weapons(p_idx).size() < 6 and weapons.size() > 0:
+			var w = weapons[w_idx % weapons.size()]
+			RunData.add_weapon(w, p_idx)
+			w_idx += 1
+		for j in range(15):
+			if items.size() > 0:
+				var it = items[(p_idx * 17 + j * 5) % items.size()]
+				RunData.add_item(it, p_idx)
+		RunData.add_gold(500, p_idx)
+		RunData.add_xp(250, p_idx)
+	ModLoaderLog.info("AUTOTEST [Stress Loadout]: Prepared Wave 10 with 6 characters, 6 weapons & 15 items each", MOD_ID)
 
 
 func get_config() -> Node:
@@ -316,6 +503,8 @@ func get_config() -> Node:
 
 
 func get_max_players() -> int:
+	if _autotest_long_mode:
+		return 16
 	var cfg = get_config()
 	if cfg != null and cfg.has_method("get_max_players"):
 		return cfg.get_max_players()
@@ -384,13 +573,13 @@ func get_virtual_device_pool() -> Array:
 	var pool := []
 	for d in range(8, 16):
 		pool.push_back(d)
-	for d in range(26, 32):
+	for d in range(26, 33):
 		pool.push_back(d)
 	return pool
 
 
 func is_virtual_device(remapped_device: int) -> bool:
-	return (remapped_device >= 8 and remapped_device < 16) or (remapped_device >= 26 and remapped_device < 32)
+	return (remapped_device >= 8 and remapped_device < 16) or (remapped_device >= 26 and remapped_device < 33)
 
 
 func get_next_free_virtual_device() -> int:

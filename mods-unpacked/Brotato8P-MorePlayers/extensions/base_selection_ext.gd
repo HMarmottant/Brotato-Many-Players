@@ -43,7 +43,9 @@ func _enter_tree() -> void:
 	_extra_panels.clear()
 	_extra_inventories.clear()
 
-	for i in range(5, CAPACITY + 1):
+	var real_count: int = RunData.get_real_player_count() if RunData.has_method("get_real_player_count") else RunData.get_player_count()
+	var clone_limit: int = CoopService.get_max_players() if (get_script() != null and self.has_method("_update_character_selection_player_count_ui")) else real_count
+	for i in range(5, min(CAPACITY, clone_limit) + 1):
 		if panel4 != null:
 			var p_clone = mp.clone_indexed_control(self, panel4, "Panel", i, true)
 			if p_clone != null:

@@ -153,34 +153,83 @@ func _on_EntitySpawner_players_spawned(players: Array) -> void:
 
 
 func _arrange_multiplayer_hud(p_count: int) -> void:
-	if _players_ui.size() < p_count:
+	if _players_ui.size() < p_count or p_count <= 4:
 		return
-	var top_count: int = int(ceil(float(p_count) / 2.0))
-	var bottom_count: int = p_count - top_count
-	var scale_val: float = 0.72 if p_count <= 8 else (0.58 if p_count <= 12 else 0.46)
+
+	var ui_root: Node = get_node_or_null("UI")
+	if ui_root == null:
+		return
+	var overlay: Control = ui_root.get_node_or_null("MPHudOverlay") as Control
+	if overlay == null:
+		overlay = Control.new()
+		overlay.name = "MPHudOverlay"
+		overlay.anchor_left = 0.0
+		overlay.anchor_top = 0.0
+		overlay.anchor_right = 1.0
+		overlay.anchor_bottom = 1.0
+		overlay.margin_left = 0.0
+		overlay.margin_top = 0.0
+		overlay.margin_right = 0.0
+		overlay.margin_bottom = 0.0
+		overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ui_root.add_child(overlay)
+
+	var left_count: int = int(floor(float(p_count) / 2.0))
+	var right_count: int = p_count - left_count
+	var max_col: int = int(max(1, max(left_count, right_count)))
+
+	var card_w := 320.0
+	var card_h := 168.0
+	var margin_x := 24.0
+	var margin_y := 24.0
+	var gap_y := 12.0
+	var usable_h := 1080.0 - 2.0 * margin_y
+	var max_scale_y: float = (usable_h - gap_y * float(max(0, max_col - 1))) / (float(max_col) * card_h)
+	var scale_val: float = min(0.85, max_scale_y)
 
 	for i in range(p_count):
 		var p_ui = _players_ui[i]
 		if p_ui == null or p_ui.hud_container == null:
 			continue
 		var hc: Control = p_ui.hud_container
+		# Reparent out of UI/HUD (MarginContainer) so MarginContainer does not snap positions back to (24, 24)
+		if hc.get_parent() != overlay:
+			var old_parent := hc.get_parent()
+			if old_parent != null:
+				old_parent.remove_child(hc)
+			overlay.add_child(hc)
+			hc.unique_name_in_owner = false
+			hc.owner = self
+			hc.unique_name_in_owner = true
+
 		hc.anchor_left = 0.0
 		hc.anchor_top = 0.0
 		hc.anchor_right = 0.0
 		hc.anchor_bottom = 0.0
+		hc.grow_horizontal = Control.GROW_DIRECTION_END
+		hc.grow_vertical = Control.GROW_DIRECTION_END
+		hc.size_flags_horizontal = 0
+		hc.size_flags_vertical = 0
+		hc.rect_pivot_offset = Vector2.ZERO
+		var base_size := hc.get_combined_minimum_size()
+		base_size.x = max(card_w, base_size.x)
+		base_size.y = max(card_h, base_size.y)
+		hc.rect_size = base_size
 		hc.rect_scale = Vector2(scale_val, scale_val)
 
-		var is_top := i < top_count
-		var row_idx: int = i if is_top else (i - top_count)
-		var row_total: int = top_count if is_top else max(1, bottom_count)
+		var scaled_w := base_size.x * scale_val
+		var scaled_h := base_size.y * scale_val
 
-		# Leave center-top gap for Wave/Timer display if on top row
-		var usable_w := 1860.0
-		var slot_w: float = usable_w / float(max(1, row_total))
-		var x_pos: float = 24.0 + float(row_idx) * slot_w
-		if is_top and abs(x_pos - 900.0) < 130.0:
-			x_pos += 90.0 if x_pos >= 900.0 else -90.0
-		var y_pos: float = 18.0 if is_top else (1080.0 - 175.0 * scale_val - 18.0)
+		# Left-to-right, then top-to-bottom player order; odd extra player goes to bottom-right
+		var is_right: bool = (i % 2 == 1) or (i == p_count - 1 and p_count % 2 == 1)
+		var col_count: int = right_count if is_right else left_count
+		var row_idx: int = int(floor(float(i) / 2.0))
+
+		var x_pos: float = (1920.0 - margin_x - scaled_w) if is_right else margin_x
+		var y_pos: float = margin_y
+		if col_count >= 2:
+			var span_y: float = (1080.0 - margin_y - scaled_h) - margin_y
+			y_pos = margin_y + float(row_idx) * (span_y / float(col_count - 1))
 		hc.rect_position = Vector2(x_pos, y_pos)
 
 
@@ -234,11 +283,12 @@ func on_gold_picked_up(gold: Node, player_index: int) -> void:
 			handle_stat_damages(dmg_when_pickup_gold_effect, player_index)
 
 		var highest_cd_weapon_that_should_reload = null
-		for weapon in _players[player_index].current_weapons:
-			for effect in weapon.effects:
-				if effect.key_hash == Keys.reload_when_pickup_gold_hash:
-					if not weapon._is_shooting and (highest_cd_weapon_that_should_reload == null or weapon._current_cooldown > highest_cd_weapon_that_should_reload._current_cooldown):
-						highest_cd_weapon_that_should_reload = weapon
+		if player_index < _players.size() and is_instance_valid(_players[player_index]):
+			for weapon in _players[player_index].current_weapons:
+				for effect in weapon.effects:
+					if effect.key_hash == Keys.reload_when_pickup_gold_hash:
+						if not weapon._is_shooting and (highest_cd_weapon_that_should_reload == null or weapon._current_cooldown > highest_cd_weapon_that_should_reload._current_cooldown):
+							highest_cd_weapon_that_should_reload = weapon
 
 		if highest_cd_weapon_that_should_reload:
 			highest_cd_weapon_that_should_reload._current_cooldown = 0
@@ -249,7 +299,7 @@ func on_gold_picked_up(gold: Node, player_index: int) -> void:
 					if effect.key_hash == Keys.reload_when_pickup_gold_hash:
 						structure._cooldown = 0
 
-		if RunData.get_player_effect_bool(Keys.reload_when_pickup_gold_hash, player_index):
+		if RunData.get_player_effect_bool(Keys.reload_when_pickup_gold_hash, player_index) and player_index < _players.size() and is_instance_valid(_players[player_index]):
 			for weapon in _players[player_index].current_weapons:
 				weapon._current_cooldown = 0
 
