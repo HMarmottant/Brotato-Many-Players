@@ -29,6 +29,7 @@ var virtual_devices := []
 var controlled_virtual_player_index := -1
 var _hud_layer: CanvasLayer = null
 var _status_label: Label = null
+var _help_label: Label = null
 var _status_timer := 0.0
 var _autotest_enabled := false
 var _autotest_death_mode := false
@@ -43,6 +44,9 @@ var _autotest_long_wave_started := false
 var _autotest_long_rounds_completed := 0
 var _autotest_long_total_items_bought := 0
 var _logged_joy_events := 0
+var _hotkey_tab_down := false
+var _hotkey_f5_down := false
+var _hotkey_f6_down := false
 
 
 func _ready() -> void:
@@ -64,7 +68,51 @@ func _ready() -> void:
 		], MOD_ID)
 
 
+func _poll_hotkeys() -> void:
+	if not is_extra_keyboard_enabled():
+		_hotkey_tab_down = false
+		_hotkey_f5_down = false
+		_hotkey_f6_down = false
+		return
+	var f5_now: bool = Input.is_key_pressed(KEY_F5)
+	if f5_now and not _hotkey_f5_down:
+		if add_virtual_player():
+			_sync_controlled_player_devices()
+	_hotkey_f5_down = f5_now
+
+	var f6_now: bool = Input.is_key_pressed(KEY_F6)
+	if f6_now and not _hotkey_f6_down:
+		if remove_virtual_player():
+			_sync_controlled_player_devices()
+	_hotkey_f6_down = f6_now
+
+	var tab_now: bool = Input.is_key_pressed(KEY_TAB)
+	if tab_now and not _hotkey_tab_down:
+		if RunData.is_coop_run and CoopService.connected_players.size() > 1:
+			cycle_controlled_player()
+	_hotkey_tab_down = tab_now
+
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and is_extra_keyboard_enabled():
+		if event.scancode == KEY_F5 and not _hotkey_f5_down:
+			_hotkey_f5_down = true
+			if add_virtual_player():
+				_sync_controlled_player_devices()
+				get_tree().set_input_as_handled()
+				return
+		elif event.scancode == KEY_F6 and not _hotkey_f6_down:
+			_hotkey_f6_down = true
+			if remove_virtual_player():
+				_sync_controlled_player_devices()
+				get_tree().set_input_as_handled()
+				return
+		elif event.scancode == KEY_TAB and not _hotkey_tab_down:
+			_hotkey_tab_down = true
+			if RunData.is_coop_run and CoopService.connected_players.size() > 1:
+				cycle_controlled_player()
+				get_tree().set_input_as_handled()
+				return
 	if _autotest_enabled and _logged_joy_events < 25 and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
 		if event is InputEventJoypadMotion and abs(event.axis_value) < 0.35:
 			return
@@ -109,6 +157,23 @@ func _create_overlay_label() -> void:
 	_status_label.visible = false
 	_hud_layer.add_child(_status_label)
 
+	_help_label = Label.new()
+	_help_label.anchor_left = 0.0
+	_help_label.anchor_right = 1.0
+	_help_label.anchor_top = 1.0
+	_help_label.anchor_bottom = 1.0
+	_help_label.margin_left = 0.0
+	_help_label.margin_right = 0.0
+	_help_label.margin_top = -28.0
+	_help_label.margin_bottom = -4.0
+	_help_label.align = Label.ALIGN_CENTER
+	_help_label.modulate = Color(1, 1, 1, 0.85)
+	_help_label.add_color_override("font_color_shadow", Color(0, 0, 0, 0.9))
+	_help_label.add_constant_override("shadow_offset_x", 1)
+	_help_label.add_constant_override("shadow_offset_y", 1)
+	_help_label.visible = false
+	_hud_layer.add_child(_help_label)
+
 
 func show_toast(msg: String, duration: float = 3.5) -> void:
 	if _status_label == null:
@@ -116,6 +181,19 @@ func show_toast(msg: String, duration: float = 3.5) -> void:
 	_status_label.text = "[8P+ Co-op] " + msg
 	_status_label.visible = true
 	_status_timer = duration
+
+
+func _update_help_label() -> void:
+	if _help_label == null:
+		return
+	var sc = get_tree().current_scene
+	var in_coop_flow: bool = RunData.is_coop_run and sc != null and sc.name != "TitleScreen"
+	if not in_coop_flow or not is_extra_keyboard_enabled():
+		_help_label.visible = false
+		return
+	var ctrl_text := "P1" if controlled_virtual_player_index < 0 else ("P%d" % (controlled_virtual_player_index + 1))
+	_help_label.text = "[8P+ Co-op] F5: +Player | F6: -Player | Tab: Cycle (%s) | F9: Ready All" % ctrl_text
+	_help_label.visible = true
 
 
 func _process(delta: float) -> void:
@@ -126,6 +204,8 @@ func _process(delta: float) -> void:
 		if _status_timer <= 0.0 and _status_label != null:
 			_status_label.visible = false
 	_patch_couch_coop_qol()
+	_update_help_label()
+	_poll_hotkeys()
 	if _autotest_enabled:
 		if _autotest_stress_mode and _autotest_stage == 60:
 			var sc = get_tree().current_scene
@@ -235,7 +315,65 @@ func _run_autotest_step(delta: float) -> void:
 		return
 
 	if _autotest_stage == 3 and scene_name == "WeaponSelection":
-		ModLoaderLog.info("AUTOTEST [Stage 3]: In WeaponSelection (player_count=%d). Auto-selecting weapons..." % RunData.get_player_count(), MOD_ID)
+		controlled_virtual_player_index = -1
+		_sync_controlled_player_devices()
+		var tab_down := InputEventKey.new()
+		tab_down.scancode = KEY_TAB
+		tab_down.pressed = true
+		Input.parse_input_event(tab_down)
+		_autotest_stage = 30
+		return
+
+	if _autotest_stage == 30 and scene_name == "WeaponSelection":
+		var tab_up := InputEventKey.new()
+		tab_up.scancode = KEY_TAB
+		tab_up.pressed = false
+		Input.parse_input_event(tab_up)
+		var fe0 = Utils.get_focus_emulator(0, current_scene)
+		var fe1 = Utils.get_focus_emulator(1, current_scene)
+		ModLoaderLog.info("AUTOTEST [Stage 3 Tab]: after KEY_TAB -> ctrl_idx=%d, fe0_dev=%s, fe1_dev=%s, gui_focus=%s, fe0_fc=%s, fe1_fc=%s" % [
+			controlled_virtual_player_index,
+			str(fe0._device if fe0 != null else -99),
+			str(fe1._device if fe1 != null else -99),
+			str(get_tree().get_root().gui_get_focus_owner()),
+			str(fe0.focused_control if fe0 != null else null),
+			str(fe1.focused_control if fe1 != null else null)
+		], MOD_ID)
+		var r_down := InputEventKey.new()
+		r_down.scancode = KEY_RIGHT
+		r_down.pressed = true
+		Input.parse_input_event(r_down)
+		_autotest_stage = 31
+		return
+
+	if _autotest_stage == 31 and scene_name == "WeaponSelection":
+		var r_up := InputEventKey.new()
+		r_up.scancode = KEY_RIGHT
+		r_up.pressed = false
+		Input.parse_input_event(r_up)
+		var ent_down := InputEventKey.new()
+		ent_down.scancode = KEY_ENTER
+		ent_down.pressed = true
+		Input.parse_input_event(ent_down)
+		_autotest_stage = 32
+		return
+
+	if _autotest_stage == 32 and scene_name == "WeaponSelection":
+		var ent_up := InputEventKey.new()
+		ent_up.scancode = KEY_ENTER
+		ent_up.pressed = false
+		Input.parse_input_event(ent_up)
+		var fe0 = Utils.get_focus_emulator(0, current_scene)
+		var fe1 = Utils.get_focus_emulator(1, current_scene)
+		ModLoaderLog.info("AUTOTEST [Stage 3 AfterKeys]: p0_sel=%s, p1_sel=%s, p0_w=%d, p1_w=%d, fe0_fc=%s, fe1_fc=%s, gui_focus=%s" % [
+			str(current_scene._has_player_selected[0]),
+			str(current_scene._has_player_selected[1]),
+			current_scene._player_weapons[0].size(),
+			current_scene._player_weapons[1].size(),
+			str(fe0.focused_control if fe0 != null else null),
+			str(fe1.focused_control if fe1 != null else null),
+			str(get_tree().get_root().gui_get_focus_owner())
+		], MOD_ID)
 		if current_scene.has_method("_auto_select_remaining_weapons"):
 			current_scene._auto_select_remaining_weapons()
 		_autotest_stage = 4
@@ -631,31 +769,58 @@ func cycle_controlled_player() -> void:
 	var count = CoopService.connected_players.size()
 	if count <= 1:
 		controlled_virtual_player_index = -1
+		_sync_controlled_player_devices()
 		return
-	controlled_virtual_player_index += 1
+	if controlled_virtual_player_index < 1:
+		controlled_virtual_player_index = 1
+	else:
+		controlled_virtual_player_index += 1
 	if controlled_virtual_player_index >= count:
 		controlled_virtual_player_index = -1
+	_sync_controlled_player_devices()
 	if controlled_virtual_player_index < 0:
 		show_toast("Controlling Player 1 (Default)")
 	else:
 		show_toast("Controlling Player %d with P1 inputs (Press Tab to cycle)" % (controlled_virtual_player_index + 1))
 
 
-func _unhandled_key_input(event: InputEventKey) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:
+func _sync_controlled_player_devices() -> void:
+	var tree = get_tree()
+	if tree == null or tree.current_scene == null:
 		return
-	if not is_extra_keyboard_enabled():
+	var sc = tree.current_scene
+	_sync_focus_emulators_recursive(sc)
+	if sc.name == "Main" and "_players" in sc:
+		for p in sc._players:
+			if not is_instance_valid(p) or not ("player_index" in p):
+				continue
+			var dev: int = CoopService.get_remapped_player_device(p.player_index)
+			if "_movement_behavior" in p and p._movement_behavior != null and "device" in p._movement_behavior:
+				p._movement_behavior.device = dev
+			if "_aiming_behavior" in p and p._aiming_behavior != null and "device" in p._aiming_behavior:
+				p._aiming_behavior.device = dev
+
+
+func _sync_focus_emulators_recursive(node: Node) -> void:
+	if node == null:
 		return
-	if event.scancode == KEY_F5:
-		if add_virtual_player():
-			get_tree().set_input_as_handled()
-	elif event.scancode == KEY_F6:
-		if remove_virtual_player():
-			get_tree().set_input_as_handled()
-	elif event.scancode == KEY_TAB:
-		if RunData.is_coop_run and CoopService.connected_players.size() > 1:
-			cycle_controlled_player()
-			get_tree().set_input_as_handled()
+	if "_device" in node and "player_index" in node and node is FocusEmulator:
+		var new_dev: int = CoopService.get_remapped_player_device(node.player_index)
+		node._device = new_dev
+		var is_kb: bool = (new_dev == CoopService.KEYBOARD_REMAPPED_DEVICE_ID)
+		if "focused_control" in node and is_instance_valid(node.focused_control):
+			if is_kb:
+				if "_focused_parent" in node and is_instance_valid(node._focused_parent):
+					for ch in node._focused_parent.get_children():
+						if ch is Control and ch.focus_mode == Control.FOCUS_NONE:
+							ch.focus_mode = Control.FOCUS_ALL
+				if node.focused_control.focus_mode == Control.FOCUS_NONE:
+					node.focused_control.focus_mode = Control.FOCUS_ALL
+				node.focused_control.call_deferred("grab_focus")
+			elif node.focused_control.has_focus():
+				node.focused_control.release_focus()
+	for child in node.get_children():
+		_sync_focus_emulators_recursive(child)
 
 
 func clone_indexed_control(scene_root: Node, template_node: Node, base_name: String, new_one_based_index: int, register_unique: bool = true) -> Node:

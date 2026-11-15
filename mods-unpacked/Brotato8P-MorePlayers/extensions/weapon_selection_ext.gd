@@ -96,6 +96,8 @@ func _apply_compact_weapon_selection_layout(p_count: int) -> void:
 		if i < locked_panels.size() and locked_panels[i] != null:
 			locked_panels[i].visible = in_batch and (_initial_locked_vis[i] if i < _initial_locked_vis.size() else false)
 			locked_panels[i].rect_min_size.x = slot_w
+		if in_batch and Utils.get_player_focused_control(self, i) == null and i < inventories.size() and inventories[i] != null and inventories[i].get_child_count() > 0:
+			Utils.call_deferred("focus_player_control", inventories[i].get_child(0), i)
 
 
 func _input(event: InputEvent) -> void:
