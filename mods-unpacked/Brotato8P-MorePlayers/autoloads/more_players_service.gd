@@ -49,6 +49,7 @@ var _logged_joy_events := 0
 var _hotkey_tab_down := false
 var _hotkey_f5_down := false
 var _hotkey_f6_down := false
+var _parity_runner = null
 
 
 func _ready() -> void:
@@ -58,6 +59,11 @@ func _ready() -> void:
 	Input.connect("joy_connection_changed", self, "_on_joy_connection_changed")
 	call_deferred("_patch_couch_coop_qol")
 	call_deferred("_strip_tab_from_ui_focus_actions")
+	if OS.get_environment("BROTATO_8P_PARITY") != "":
+		var pr_script = load("res://mods-unpacked/Brotato8P-MorePlayers/autoloads/parity_runner.gd")
+		if pr_script != null:
+			_parity_runner = pr_script.new()
+			_parity_runner.setup(self)
 	var at_env := OS.get_environment("BROTATO_8P_AUTOTEST")
 	if at_env == "1" or at_env == "2" or at_env == "3" or at_env == "4" or at_env == "5":
 		_autotest_enabled = true
@@ -87,6 +93,10 @@ func _strip_tab_from_ui_focus_actions() -> void:
 			for ev in to_erase:
 				InputMap.action_erase_event(act, ev)
 				stripped += 1
+		else:
+			for ev in InputMap.get_action_list(act):
+				if ev is InputEventKey and ev.scancode == KEY_TAB:
+					ModLoaderLog.info("KEY_TAB also bound to InputMap action: %s" % act_str, MOD_ID)
 	if stripped > 0:
 		ModLoaderLog.info("Stripped KEY_TAB from %d ui_focus_next/prev InputMap bindings" % stripped, MOD_ID)
 
@@ -253,6 +263,8 @@ func _process(delta: float) -> void:
 					elif p0.has_method("set_invulnerable"):
 						p0.set_invulnerable(true)
 		_run_autotest_step(delta)
+	if _parity_runner != null:
+		_parity_runner.step(delta)
 
 
 func _run_autotest_step(delta: float) -> void:
@@ -1173,6 +1185,11 @@ func _sync_controlled_player_devices() -> void:
 	var tree = get_tree()
 	if tree == null or tree.current_scene == null:
 		return
+	var root = tree.get_root()
+	if root != null:
+		var fo = root.gui_get_focus_owner()
+		if fo != null and is_instance_valid(fo):
+			fo.release_focus()
 	var sc = tree.current_scene
 	_sync_focus_emulators_recursive(sc)
 	if sc.name == "Main" and "_players" in sc:
@@ -1195,12 +1212,6 @@ func _sync_focus_emulators_recursive(node: Node) -> void:
 		var is_kb: bool = (new_dev == CoopService.KEYBOARD_REMAPPED_DEVICE_ID)
 		if "focused_control" in node and is_instance_valid(node.focused_control):
 			if is_kb and node.focused_control.is_visible_in_tree():
-				if "_focused_parent" in node and is_instance_valid(node._focused_parent):
-					for ch in node._focused_parent.get_children():
-						if ch is Control and ch.focus_mode == Control.FOCUS_NONE:
-							ch.focus_mode = Control.FOCUS_ALL
-				if node.focused_control.focus_mode == Control.FOCUS_NONE:
-					node.focused_control.focus_mode = Control.FOCUS_ALL
 				node.focused_control.call_deferred("grab_focus")
 			elif node.focused_control.has_focus():
 				node.focused_control.release_focus()

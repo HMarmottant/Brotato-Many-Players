@@ -49,6 +49,8 @@ func _process(_delta: float) -> void:
 	if not RunData.is_coop_run:
 		return
 	var p_count: int = RunData.get_player_count()
+	if p_count > 4:
+		_fit_all_weapon_hboxes()
 	if p_count <= 8:
 		return
 	var batch_end: int = int(min(p_count, _weapon_batch_start + 8))
@@ -89,6 +91,8 @@ func _apply_compact_weapon_selection_layout(p_count: int) -> void:
 		panels[0].get_parent().add_constant_override("separation", 4)
 	if inv_containers.size() > 0 and inv_containers[0] != null and inv_containers[0].get_parent() is HBoxContainer:
 		inv_containers[0].get_parent().add_constant_override("separation", 4)
+	if locked_panels.size() > 0 and locked_panels[0] != null and locked_panels[0].get_parent() is HBoxContainer:
+		locked_panels[0].get_parent().add_constant_override("separation", 4)
 
 	var active_indices := []
 	for i in range(p_count):
@@ -113,11 +117,78 @@ func _apply_compact_weapon_selection_layout(p_count: int) -> void:
 			if fc == null or not is_instance_valid(fc) or not fc.is_visible_in_tree():
 				Utils.focus_player_control(inventories[i].get_child(0), i)
 
+	_fit_all_weapon_hboxes()
+	call_deferred("_fit_all_weapon_hboxes")
+
 	var mp = _get_mp_service()
 	if mp != null:
 		mp.set_focus_emulators_active_set(self, active_indices)
 		mp.ensure_controlled_player_in_eligible()
 		mp.call_deferred("ensure_controlled_player_in_eligible")
+
+
+func _fit_all_weapon_hboxes() -> void:
+	var panels := _get_panels()
+	var inv_containers := _get_inventory_containers()
+	var locked_panels := _get_locked_panels()
+	if panels.size() > 0 and panels[0] != null and panels[0].get_parent() is Control:
+		_fit_and_center_hbox(panels[0].get_parent(), 1860.0)
+	if inv_containers.size() > 0 and inv_containers[0] != null and inv_containers[0].get_parent() is Control:
+		_fit_and_center_hbox(inv_containers[0].get_parent(), 1860.0)
+	if locked_panels.size() > 0 and locked_panels[0] != null and locked_panels[0].get_parent() is Control:
+		_fit_and_center_hbox(locked_panels[0].get_parent(), 1860.0)
+
+
+func _fit_and_center_hbox(hbox: Control, avail_w: float) -> void:
+	if hbox == null or not is_instance_valid(hbox):
+		return
+	var parent = hbox.get_parent()
+	if parent == null:
+		return
+	var wrapper: Control = null
+	if parent.name.begins_with("MPWeaponCenterWrapper"):
+		wrapper = parent
+	else:
+		wrapper = Control.new()
+		wrapper.name = "MPWeaponCenterWrapper_" + hbox.name
+		wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wrapper.size_flags_vertical = hbox.size_flags_vertical
+		var idx := hbox.get_index()
+		parent.remove_child(hbox)
+		parent.add_child(wrapper)
+		parent.move_child(wrapper, idx)
+		wrapper.add_child(hbox)
+	if hbox is HBoxContainer:
+		if not hbox.is_connected("sort_children", self, "_fit_all_weapon_hboxes"):
+			hbox.connect("sort_children", self, "_fit_all_weapon_hboxes")
+		if hbox.alignment != BoxContainer.ALIGN_CENTER:
+			hbox.alignment = BoxContainer.ALIGN_CENTER
+	var nat_size: Vector2 = hbox.get_combined_minimum_size()
+	var content_w := 0.0
+	var vis_n := 0
+	var sep: float = float(hbox.get_constant("separation")) if hbox is HBoxContainer else 0.0
+	for ch in hbox.get_children():
+		if ch is Control and ch.visible:
+			content_w += max(ch.get_combined_minimum_size().x, ch.rect_size.x)
+			vis_n += 1
+	if vis_n > 1:
+		content_w += sep * float(vis_n - 1)
+	var est_w: float = float(vis_n) * 350.0 + sep * float(max(0, vis_n - 1))
+	var used_w: float = max(max(nat_size.x, content_w), est_w if vis_n > 4 else 0.0)
+	var nat_h: float = max(120.0, nat_size.y)
+	var s: float = min(1.0, avail_w / max(1.0, used_w))
+	if abs(wrapper.rect_min_size.x - avail_w) > 1.0 or abs(wrapper.rect_min_size.y - nat_h * s) > 1.0:
+		wrapper.rect_min_size = Vector2(avail_w, nat_h * s)
+	if abs(hbox.rect_scale.x - s) > 0.002:
+		hbox.rect_scale = Vector2(s, s)
+	var logical_w: float = max(avail_w, used_w)
+	if abs(hbox.rect_size.x - logical_w) > 1.0 or abs(hbox.rect_size.y - nat_h) > 1.0:
+		hbox.rect_size = Vector2(logical_w, nat_h)
+	var drawn_w: float = logical_w * s
+	var target_pos := Vector2((avail_w - drawn_w) * 0.5, 0.0)
+	if hbox.rect_position.distance_to(target_pos) > 1.0:
+		hbox.rect_position = target_pos
 
 
 func _input(event: InputEvent) -> void:

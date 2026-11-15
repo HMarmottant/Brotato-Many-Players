@@ -291,16 +291,46 @@ func _apply_coop_upgrades_layout(player_count: int) -> void:
 		visible_count = player_count
 	visible_count = int(max(1, visible_count))
 
-	if hbox is HBoxContainer:
-		hbox.add_constant_override("separation", 6 if visible_count > 4 else 16)
-	var scale_x: float = clamp(4.0 / float(visible_count), 0.5, 1.0)
-	hbox.rect_scale = Vector2(scale_x, scale_x)
-	hbox.rect_position = Vector2(0.0, (1080.0 - 1080.0 * scale_x) * 0.5)
-	hbox.rect_size = Vector2(1920.0 / scale_x, 1080.0)
+	_fit_upgrades_hbox()
+	call_deferred("_fit_upgrades_hbox")
 
 	if mp != null:
 		mp.ensure_controlled_player_in_eligible()
 		mp.call_deferred("ensure_controlled_player_in_eligible")
+
+
+func _fit_upgrades_hbox() -> void:
+	if _player_container1 == null or not is_instance_valid(_player_container1):
+		return
+	var hbox = _player_container1.get_parent()
+	if not (hbox is Control):
+		return
+	var player_count: int = RunData.get_player_count()
+	var visible_count := 0
+	for i in range(player_count):
+		var c = _get_player_container(i)
+		if c != null and c.visible:
+			visible_count += 1
+	visible_count = int(max(1, visible_count))
+	var sep: int = 6 if visible_count > 4 else 16
+	if hbox is HBoxContainer:
+		hbox.add_constant_override("separation", sep)
+		hbox.alignment = BoxContainer.ALIGN_CENTER
+	var content_w := 0.0
+	var vis_n := 0
+	for ch in hbox.get_children():
+		if ch is Control and ch.visible:
+			content_w += max(ch.get_combined_minimum_size().x, ch.rect_size.x)
+			vis_n += 1
+	if vis_n > 1:
+		content_w += float(sep) * float(vis_n - 1)
+	var est_w: float = float(visible_count) * 536.0 + float(max(0, visible_count - 1)) * float(sep)
+	var used_w: float = max(max(hbox.get_combined_minimum_size().x, content_w), est_w if visible_count > 4 else 0.0)
+	var scale_x: float = clamp(1880.0 / max(1.0, used_w), 0.30, 1.0)
+	var logical_w: float = used_w
+	hbox.rect_scale = Vector2(scale_x, scale_x)
+	hbox.rect_size = Vector2(logical_w, 1080.0)
+	hbox.rect_position = Vector2((1920.0 - logical_w * scale_x) * 0.5, (1080.0 - 1080.0 * scale_x) * 0.5)
 
 
 func _get_player_container(player_index: int) -> UpgradesUIPlayerContainer:
