@@ -49,6 +49,12 @@ func _ready() -> void:
 		var c = _get_coop_player_container(i)
 		if c != null:
 			c.visible = i < player_count
+			_set_player_index_recursive(c, i)
+			if "shop_items_container" in c and c.shop_items_container != null:
+				if c.shop_items_container.has_signal("mouse_hovered_category") and not c.shop_items_container.is_connected("mouse_hovered_category", self, "on_mouse_hovered_category"):
+					c.shop_items_container.connect("mouse_hovered_category", self, "on_mouse_hovered_category")
+				if c.shop_items_container.has_signal("mouse_exited_category") and not c.shop_items_container.is_connected("mouse_exited_category", self, "on_mouse_exited_category"):
+					c.shop_items_container.connect("mouse_exited_category", self, "on_mouse_exited_category")
 
 	for i in range(4, player_count):
 		if Utils.get_player_focused_control(self, i) == null:
@@ -56,6 +62,19 @@ func _ready() -> void:
 
 	if player_count > 4:
 		call_deferred("_apply_coop_shop_layout", player_count)
+	else:
+		var mp = _get_mp_service()
+		if mp != null:
+			mp.call_deferred("ensure_controlled_player_in_eligible")
+
+
+func get_active_batch_players() -> Array:
+	var player_count: int = RunData.get_player_count()
+	var batch_end: int = int(min(player_count, _shop_batch_start + 8)) if player_count > 8 else player_count
+	var ret := []
+	for i in range(_shop_batch_start, batch_end):
+		ret.push_back(i)
+	return ret
 
 
 func _apply_coop_shop_layout(player_count: int) -> void:
@@ -68,13 +87,18 @@ func _apply_coop_shop_layout(player_count: int) -> void:
 	var batch_end: int = int(min(player_count, _shop_batch_start + 8)) if player_count > 8 else player_count
 	var visible_count: int = int(max(1, batch_end - _shop_batch_start))
 
+	var active_indices := []
 	for i in range(player_count):
 		var c_node: Control = _get_coop_player_container(i)
 		if c_node != null:
 			var in_batch := (i >= _shop_batch_start and i < batch_end) if player_count > 8 else true
+			if in_batch:
+				active_indices.push_back(i)
 			c_node.visible = in_batch
-			if in_batch and Utils.get_player_focused_control(self, i) == null:
-				Utils.focus_player_control(_get_default_focus_control(i), i)
+			if in_batch:
+				var fc = Utils.get_player_focused_control(self, i)
+				if fc == null or not is_instance_valid(fc) or not fc.is_visible_in_tree():
+					Utils.call_deferred("focus_player_control", _get_default_focus_control(i), i)
 
 	if hbox is HBoxContainer:
 		hbox.add_constant_override("separation", 6 if visible_count > 4 else 16)
@@ -82,6 +106,12 @@ func _apply_coop_shop_layout(player_count: int) -> void:
 	hbox.rect_scale = Vector2(scale_x, scale_x)
 	hbox.rect_position = Vector2(0.0, (1080.0 - 1080.0 * scale_x) * 0.5)
 	hbox.rect_size = Vector2(1920.0 / scale_x, 1080.0)
+
+	var mp = _get_mp_service()
+	if mp != null:
+		mp.set_focus_emulators_active_set(self, active_indices)
+		mp.ensure_controlled_player_in_eligible()
+		mp.call_deferred("ensure_controlled_player_in_eligible")
 
 
 func _on_GoButton_pressed(player_index: int) -> void:
@@ -112,6 +142,17 @@ func _get_coop_player_container(player_index: int) -> CoopShopPlayerContainer:
 	if extra_idx >= 0 and extra_idx < _extra_player_containers.size():
 		return _extra_player_containers[extra_idx]
 	return _player_container4
+
+
+func _set_player_index_recursive(node: Node, p_idx: int) -> void:
+	if node == null:
+		return
+	if "player_index" in node:
+		node.player_index = p_idx
+	if "_player_index" in node:
+		node._player_index = p_idx
+	for ch in node.get_children():
+		_set_player_index_recursive(ch, p_idx)
 
 
 func _get_stat_popup(player_index: int) -> StatPopup:

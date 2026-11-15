@@ -61,11 +61,20 @@ func _process(_delta: float) -> void:
 	_apply_compact_weapon_selection_layout(p_count)
 
 
+func get_active_batch_players() -> Array:
+	var p_count: int = RunData.get_player_count()
+	var batch_end: int = int(min(p_count, _weapon_batch_start + 8)) if p_count > 8 else p_count
+	var ret := []
+	for i in range(_weapon_batch_start, batch_end):
+		ret.push_back(i)
+	return ret
+
+
 func _apply_compact_weapon_selection_layout(p_count: int) -> void:
 	var batch_end: int = int(min(p_count, _weapon_batch_start + 8)) if p_count > 8 else p_count
 	var visible_count: int = int(max(1, batch_end - _weapon_batch_start))
 	var inventories = _get_inventories()
-	var cols: int = int(max(2 if visible_count <= 8 else 1, int(16 / visible_count)))
+	var cols: int = int(clamp(int(16 / visible_count), 2, 8))
 	for inventory in inventories:
 		if inventory != null:
 			inventory.columns = cols
@@ -81,8 +90,11 @@ func _apply_compact_weapon_selection_layout(p_count: int) -> void:
 	if inv_containers.size() > 0 and inv_containers[0] != null and inv_containers[0].get_parent() is HBoxContainer:
 		inv_containers[0].get_parent().add_constant_override("separation", 4)
 
+	var active_indices := []
 	for i in range(p_count):
 		var in_batch: bool = (i >= _weapon_batch_start and i < batch_end) if p_count > 8 else true
+		if in_batch:
+			active_indices.push_back(i)
 		if i < panels.size() and panels[i] != null:
 			var panel = panels[i]
 			panel.visible = in_batch
@@ -90,14 +102,22 @@ func _apply_compact_weapon_selection_layout(p_count: int) -> void:
 			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if i < inv_containers.size() and inv_containers[i] != null:
 			var ic = inv_containers[i]
-			ic.visible = in_batch and (_initial_inv_vis[i] if i < _initial_inv_vis.size() else true)
+			ic.visible = in_batch and (_initial_inv_vis[i] if i < _initial_inv_vis.size() else true) and (i >= _has_player_selected.size() or not _has_player_selected[i])
 			ic.rect_min_size.x = slot_w
 			ic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if i < locked_panels.size() and locked_panels[i] != null:
 			locked_panels[i].visible = in_batch and (_initial_locked_vis[i] if i < _initial_locked_vis.size() else false)
 			locked_panels[i].rect_min_size.x = slot_w
-		if in_batch and Utils.get_player_focused_control(self, i) == null and i < inventories.size() and inventories[i] != null and inventories[i].get_child_count() > 0:
-			Utils.call_deferred("focus_player_control", inventories[i].get_child(0), i)
+		if in_batch and i < inventories.size() and inventories[i] != null and inventories[i].get_child_count() > 0:
+			var fc = Utils.get_player_focused_control(self, i)
+			if fc == null or not is_instance_valid(fc) or not fc.is_visible_in_tree():
+				Utils.focus_player_control(inventories[i].get_child(0), i)
+
+	var mp = _get_mp_service()
+	if mp != null:
+		mp.set_focus_emulators_active_set(self, active_indices)
+		mp.ensure_controlled_player_in_eligible()
+		mp.call_deferred("ensure_controlled_player_in_eligible")
 
 
 func _input(event: InputEvent) -> void:
@@ -108,10 +128,11 @@ func _input(event: InputEvent) -> void:
 		get_tree().set_input_as_handled()
 
 
-func _auto_select_remaining_weapons() -> void:
+func _auto_select_remaining_weapons(limit_count: int = -1) -> void:
 	var p_count: int = RunData.get_player_count()
+	var end_idx: int = p_count if limit_count < 0 else int(min(p_count, limit_count))
 	var panels := _get_panels()
-	for player_index in range(p_count):
+	for player_index in range(end_idx):
 		if _has_player_selected[player_index]:
 			continue
 		var available_elements := []

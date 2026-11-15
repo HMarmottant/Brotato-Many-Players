@@ -5,6 +5,7 @@ const CAPACITY = 16
 var _extra_player_containers := []
 var _extra_stat_popups := []
 var _upgrades_batch_start := 0
+var _last_choosing_sig := ""
 
 
 func _get_mp_service() -> Node:
@@ -133,32 +134,112 @@ func _setup_extra_weapons_inventory(player_index: int) -> void:
 	_get_player_container(player_index).focus_blockers = [weapons_container, item_popup]
 
 
+func get_active_batch_players() -> Array:
+	var player_count: int = RunData.get_player_count()
+	var batch_end: int = int(min(player_count, _upgrades_batch_start + 8)) if player_count > 8 else player_count
+	var ret := []
+	for i in range(_upgrades_batch_start, batch_end):
+		if i < _player_is_choosing.size() and bool(_player_is_choosing[i]):
+			ret.push_back(i)
+	return ret
+
+
+func _find_first_focusable_button(node: Node, allow_disabled: bool = false, preferred_names: Array = []) -> Control:
+	if node is Button and node.visible and (allow_disabled or not node.disabled):
+		if preferred_names.empty() or preferred_names.has(node.name):
+			return node as Control
+	for child in node.get_children():
+		if child is Control and not child.visible:
+			continue
+		var found := _find_first_focusable_button(child, allow_disabled, preferred_names)
+		if found != null:
+			return found
+	return null
+
+
+func _find_best_focusable_button(node: Node) -> Control:
+	var action_names := ["ChooseButton", "TakeButton", "DiscardButton"]
+	var btn := _find_first_focusable_button(node, false, action_names)
+	if btn != null:
+		return btn
+	btn = _find_first_focusable_button(node, true, action_names)
+	if btn != null:
+		return btn
+	btn = _find_first_focusable_button(node, false)
+	if btn != null:
+		return btn
+	return _find_first_focusable_button(node, true)
+
+
 func _on_coop_upgrades_visibility_changed() -> void:
-	if not visible or not RunData.is_coop_run:
+	if not visible:
+		_last_choosing_sig = ""
+		return
+	if not RunData.is_coop_run:
 		return
 	_upgrades_batch_start = 0
+	_last_choosing_sig = ""
+	call_deferred("_refresh_coop_upgrades_batch_and_layout")
+
+
+func _refresh_coop_upgrades_batch_and_layout() -> void:
+	if not visible or not RunData.is_coop_run:
+		return
 	var player_count: int = RunData.get_player_count()
 	if player_count > 8:
 		_advance_upgrades_batch_to_active(player_count)
-	call_deferred("_apply_coop_upgrades_layout", player_count)
+	_apply_coop_upgrades_layout(player_count)
 
 
 func _process(_delta: float) -> void:
 	if not visible or not RunData.is_coop_run:
 		return
 	var player_count: int = RunData.get_player_count()
-	if player_count <= 8:
-		return
-	var batch_end: int = int(min(player_count, _upgrades_batch_start + 8))
-	var any_choosing_in_batch := false
-	for i in range(_upgrades_batch_start, batch_end):
-		if i < _player_is_choosing.size() and _player_is_choosing[i]:
-			any_choosing_in_batch = true
-			break
-	if not any_choosing_in_batch and batch_end < player_count:
-		_upgrades_batch_start += 8
-		_advance_upgrades_batch_to_active(player_count)
-		_apply_coop_upgrades_layout(player_count)
+	var sig := ""
+	for i in range(player_count):
+		sig += "1" if (i < _player_is_choosing.size() and bool(_player_is_choosing[i])) else "0"
+
+	if player_count > 8:
+		var batch_end: int = int(min(player_count, _upgrades_batch_start + 8))
+		var any_choosing_in_batch := false
+		for i in range(_upgrades_batch_start, batch_end):
+			if i < _player_is_choosing.size() and _player_is_choosing[i]:
+				any_choosing_in_batch = true
+				break
+		if not any_choosing_in_batch and batch_end < player_count:
+			_upgrades_batch_start += 8
+			_advance_upgrades_batch_to_active(player_count)
+			_apply_coop_upgrades_layout(player_count)
+			_last_choosing_sig = sig
+			return
+
+	if sig != _last_choosing_sig:
+		_last_choosing_sig = sig
+		var mp = _get_mp_service()
+		if mp != null:
+			if player_count <= 8:
+				mp.set_focus_emulators_active_set(self, get_active_batch_players())
+			mp.ensure_controlled_player_in_eligible()
+
+	var active_now := get_active_batch_players()
+	for i in active_now:
+		var c_node: Control = _get_player_container(i)
+		if c_node != null and c_node.visible:
+			var fe = Utils.get_focus_emulator(i, self)
+			var fc = fe.focused_control if (fe != null and "focused_control" in fe) else Utils.get_player_focused_control(self, i)
+			if fc == null or not is_instance_valid(fc) or not fc.is_visible_in_tree():
+				var btn := _find_best_focusable_button(c_node)
+				if btn != null:
+					btn.focus_mode = Control.FOCUS_ALL
+					if fe != null and fe.has_method("focus_control"):
+						fe.focus_control(btn)
+					else:
+						Utils.focus_player_control(btn, i)
+					if fe != null and ("focused_control" in fe) and fe.focused_control == null:
+						fe.focused_control = btn
+					var mp2 = _get_mp_service()
+					if mp2 != null:
+						mp2.ensure_controlled_player_in_eligible()
 
 
 func _advance_upgrades_batch_to_active(player_count: int) -> void:
@@ -179,17 +260,34 @@ func _apply_coop_upgrades_layout(player_count: int) -> void:
 		return
 
 	var batch_end: int = int(min(player_count, _upgrades_batch_start + 8)) if player_count > 8 else player_count
+	var active_indices := get_active_batch_players()
+	var mp = _get_mp_service()
+	if mp != null:
+		mp.set_focus_emulators_active_set(self, active_indices)
+
 	var visible_count := 0
-	if player_count > 8:
-		for i in range(player_count):
-			var c_node: Control = _get_player_container(i)
-			if c_node != null:
-				var in_batch: bool = (i >= _upgrades_batch_start and i < batch_end)
-				var is_choosing: bool = (i < _player_is_choosing.size() and bool(_player_is_choosing[i]))
-				c_node.visible = in_batch and is_choosing
-				if c_node.visible:
-					visible_count += 1
-	else:
+	for i in range(player_count):
+		var c_node: Control = _get_player_container(i)
+		if c_node != null:
+			var active: bool = active_indices.has(i)
+			if player_count > 8:
+				c_node.visible = active
+			if c_node.visible:
+				visible_count += 1
+			if active:
+				var fe = Utils.get_focus_emulator(i, self)
+				var fc = fe.focused_control if (fe != null and "focused_control" in fe) else Utils.get_player_focused_control(self, i)
+				if fc == null or not is_instance_valid(fc) or not fc.is_visible_in_tree():
+					var btn := _find_best_focusable_button(c_node)
+					if btn != null:
+						btn.focus_mode = Control.FOCUS_ALL
+						if fe != null and fe.has_method("focus_control"):
+							fe.focus_control(btn)
+						else:
+							Utils.focus_player_control(btn, i)
+						if fe != null and ("focused_control" in fe) and fe.focused_control == null:
+							fe.focused_control = btn
+	if player_count <= 8:
 		visible_count = player_count
 	visible_count = int(max(1, visible_count))
 
@@ -199,6 +297,10 @@ func _apply_coop_upgrades_layout(player_count: int) -> void:
 	hbox.rect_scale = Vector2(scale_x, scale_x)
 	hbox.rect_position = Vector2(0.0, (1080.0 - 1080.0 * scale_x) * 0.5)
 	hbox.rect_size = Vector2(1920.0 / scale_x, 1080.0)
+
+	if mp != null:
+		mp.ensure_controlled_player_in_eligible()
+		mp.call_deferred("ensure_controlled_player_in_eligible")
 
 
 func _get_player_container(player_index: int) -> UpgradesUIPlayerContainer:

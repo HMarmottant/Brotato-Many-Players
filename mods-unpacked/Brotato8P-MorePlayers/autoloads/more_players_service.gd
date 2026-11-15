@@ -43,6 +43,8 @@ var _autotest_midwave_killed := false
 var _autotest_long_wave_started := false
 var _autotest_long_rounds_completed := 0
 var _autotest_long_total_items_bought := 0
+var _autotest_temp_fc = null
+var _autotest_temp_int := 0
 var _logged_joy_events := 0
 var _hotkey_tab_down := false
 var _hotkey_f5_down := false
@@ -55,17 +57,38 @@ func _ready() -> void:
 	_log_connected_joypads()
 	Input.connect("joy_connection_changed", self, "_on_joy_connection_changed")
 	call_deferred("_patch_couch_coop_qol")
+	call_deferred("_strip_tab_from_ui_focus_actions")
 	var at_env := OS.get_environment("BROTATO_8P_AUTOTEST")
-	if at_env == "1" or at_env == "2" or at_env == "3" or at_env == "4":
+	if at_env == "1" or at_env == "2" or at_env == "3" or at_env == "4" or at_env == "5":
 		_autotest_enabled = true
 		_autotest_death_mode = (at_env == "2")
 		_autotest_stress_mode = (at_env == "3")
 		_autotest_long_mode = (at_env == "4")
 		if _autotest_long_mode:
 			_autotest_target_players = 16
-		ModLoaderLog.info("AUTOTEST mode enabled (death_mode=%s, stress_mode=%s, long_mode=%s, target_players=%d)" % [
-			str(_autotest_death_mode), str(_autotest_stress_mode), str(_autotest_long_mode), _autotest_target_players
+		elif at_env == "5":
+			_autotest_target_players = 10
+		ModLoaderLog.info("AUTOTEST mode enabled (env=%s, death_mode=%s, stress_mode=%s, long_mode=%s, target_players=%d)" % [
+			at_env, str(_autotest_death_mode), str(_autotest_stress_mode), str(_autotest_long_mode), _autotest_target_players
 		], MOD_ID)
+
+
+func _strip_tab_from_ui_focus_actions() -> void:
+	if not is_extra_keyboard_enabled():
+		return
+	var stripped := 0
+	for act in InputMap.get_actions():
+		var act_str := str(act)
+		if act_str.begins_with("ui_focus_next") or act_str.begins_with("ui_focus_prev"):
+			var to_erase := []
+			for ev in InputMap.get_action_list(act):
+				if ev is InputEventKey and ev.scancode == KEY_TAB:
+					to_erase.push_back(ev)
+			for ev in to_erase:
+				InputMap.action_erase_event(act, ev)
+				stripped += 1
+	if stripped > 0:
+		ModLoaderLog.info("Stripped KEY_TAB from %d ui_focus_next/prev InputMap bindings" % stripped, MOD_ID)
 
 
 func _poll_hotkeys() -> void:
@@ -94,23 +117,26 @@ func _poll_hotkeys() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and is_extra_keyboard_enabled():
-		if event.scancode == KEY_F5 and not _hotkey_f5_down:
+	if event is InputEventKey and is_extra_keyboard_enabled():
+		if event.pressed and not event.echo and event.scancode == KEY_F5 and not _hotkey_f5_down:
 			_hotkey_f5_down = true
 			if add_virtual_player():
 				_sync_controlled_player_devices()
 				get_tree().set_input_as_handled()
 				return
-		elif event.scancode == KEY_F6 and not _hotkey_f6_down:
+		elif event.pressed and not event.echo and event.scancode == KEY_F6 and not _hotkey_f6_down:
 			_hotkey_f6_down = true
 			if remove_virtual_player():
 				_sync_controlled_player_devices()
 				get_tree().set_input_as_handled()
 				return
-		elif event.scancode == KEY_TAB and not _hotkey_tab_down:
-			_hotkey_tab_down = true
+		elif event.scancode == KEY_TAB:
 			if RunData.is_coop_run and CoopService.connected_players.size() > 1:
-				cycle_controlled_player()
+				if event.pressed and not event.echo and not _hotkey_tab_down:
+					_hotkey_tab_down = true
+					cycle_controlled_player()
+				elif not event.pressed:
+					_hotkey_tab_down = false
 				get_tree().set_input_as_handled()
 				return
 	if _autotest_enabled and _logged_joy_events < 25 and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
@@ -315,6 +341,26 @@ func _run_autotest_step(delta: float) -> void:
 		return
 
 	if _autotest_stage == 3 and scene_name == "WeaponSelection":
+		if _autotest_target_players == 10:
+			var panels = current_scene._get_panels()
+			var inv_cs = current_scene._get_inventory_containers()
+			var invs = current_scene._get_inventories()
+			var lps = current_scene._get_locked_panels()
+			ModLoaderLog.info("AUTOTEST [10P WeaponSel]: panels=%d inv_cs=%d invs=%d lps=%d" % [
+				panels.size(), inv_cs.size(), invs.size(), lps.size()
+			], MOD_ID)
+			for idx in [0, 3, 4, 8, 9]:
+				var p_n = panels[idx] if idx < panels.size() else null
+				var ic_n = inv_cs[idx] if idx < inv_cs.size() else null
+				var i_n = invs[idx] if idx < invs.size() else null
+				var lp_n = lps[idx] if idx < lps.size() else null
+				ModLoaderLog.info("  idx=%d: panel=%s(vis=%s,par=%s) inv_c=%s(vis=%s,par=%s) inv=%s(par=%s) lp=%s(vis=%s,par=%s)" % [
+					idx,
+					str(p_n.name if p_n != null else null), str(p_n.visible if p_n != null else false), str(p_n.get_parent().name if p_n != null and p_n.get_parent() != null else null),
+					str(ic_n.name if ic_n != null else null), str(ic_n.visible if ic_n != null else false), str(ic_n.get_parent().name if ic_n != null and ic_n.get_parent() != null else null),
+					str(i_n.name if i_n != null else null), str(i_n.get_parent().name if i_n != null and i_n.get_parent() != null else null),
+					str(lp_n.name if lp_n != null else null), str(lp_n.visible if lp_n != null else false), str(lp_n.get_parent().name if lp_n != null and lp_n.get_parent() != null else null)
+				], MOD_ID)
 		controlled_virtual_player_index = -1
 		_sync_controlled_player_devices()
 		var tab_down := InputEventKey.new()
@@ -374,13 +420,82 @@ func _run_autotest_step(delta: float) -> void:
 			str(fe1.focused_control if fe1 != null else null),
 			str(get_tree().get_root().gui_get_focus_owner())
 		], MOD_ID)
+		if _autotest_target_players == 10:
+			if current_scene.has_method("_auto_select_remaining_weapons"):
+				current_scene._auto_select_remaining_weapons(8)
+			_autotest_stage = 33
+			return
+		if current_scene.has_method("_auto_select_remaining_weapons"):
+			current_scene._auto_select_remaining_weapons()
+		_autotest_stage = 4
+		return
+
+	if _autotest_stage == 33 and scene_name == "WeaponSelection":
+		var fe8 = Utils.get_focus_emulator(8, current_scene)
+		var panels = current_scene._get_panels()
+		ModLoaderLog.info("AUTOTEST [10P WeaponSel Batch2]: batch_start=%d ctrl_idx=%d fe8_dev=%s p0_vis=%s p8_vis=%s gui_focus=%s" % [
+			current_scene._weapon_batch_start,
+			controlled_virtual_player_index,
+			str(fe8._device if fe8 != null else -99),
+			str(panels[0].visible if panels.size() > 0 else false),
+			str(panels[8].visible if panels.size() > 8 else false),
+			str(get_tree().get_root().gui_get_focus_owner())
+		], MOD_ID)
+		var ent_down := InputEventKey.new()
+		ent_down.scancode = KEY_ENTER
+		ent_down.pressed = true
+		Input.parse_input_event(ent_down)
+		_autotest_stage = 34
+		return
+
+	if _autotest_stage == 34 and scene_name == "WeaponSelection":
+		var ent_up := InputEventKey.new()
+		ent_up.scancode = KEY_ENTER
+		ent_up.pressed = false
+		Input.parse_input_event(ent_up)
+		var tab_down := InputEventKey.new()
+		tab_down.scancode = KEY_TAB
+		tab_down.pressed = true
+		Input.parse_input_event(tab_down)
+		_autotest_stage = 35
+		return
+
+	if _autotest_stage == 35 and scene_name == "WeaponSelection":
+		var tab_up := InputEventKey.new()
+		tab_up.scancode = KEY_TAB
+		tab_up.pressed = false
+		Input.parse_input_event(tab_up)
+		var fe9 = Utils.get_focus_emulator(9, current_scene)
+		ModLoaderLog.info("AUTOTEST [10P WeaponSel P9->P10]: p8_sel=%s ctrl_idx=%d fe9_dev=%s" % [
+			str(current_scene._has_player_selected[8]),
+			controlled_virtual_player_index,
+			str(fe9._device if fe9 != null else -99)
+		], MOD_ID)
+		var ent_down := InputEventKey.new()
+		ent_down.scancode = KEY_ENTER
+		ent_down.pressed = true
+		Input.parse_input_event(ent_down)
+		_autotest_stage = 36
+		return
+
+	if _autotest_stage == 36 and scene_name == "WeaponSelection":
+		var ent_up := InputEventKey.new()
+		ent_up.scancode = KEY_ENTER
+		ent_up.pressed = false
+		Input.parse_input_event(ent_up)
+		ModLoaderLog.info("AUTOTEST [10P WeaponSel Done]: p9_sel=%s all_sel=%s" % [
+			str(current_scene._has_player_selected[9]),
+			str(current_scene._has_player_selected.slice(0, 9))
+		], MOD_ID)
 		if current_scene.has_method("_auto_select_remaining_weapons"):
 			current_scene._auto_select_remaining_weapons()
 		_autotest_stage = 4
 		return
 
 	if _autotest_stage == 4 and scene_name == "DifficultySelection":
-		ModLoaderLog.info("AUTOTEST [Stage 4]: In DifficultySelection (player_count=%d). Selecting difficulty..." % RunData.get_player_count(), MOD_ID)
+		ModLoaderLog.info("AUTOTEST [Stage 4]: In DifficultySelection (player_count=%d, ctrl_idx=%d). Selecting difficulty..." % [
+			RunData.get_player_count(), controlled_virtual_player_index
+		], MOD_ID)
 		if _autotest_stress_mode:
 			_prepare_stress_loadout()
 		if "_inventory1" in current_scene and current_scene._inventory1 != null and current_scene._inventory1.get_child_count() > 0:
@@ -422,7 +537,7 @@ func _run_autotest_step(delta: float) -> void:
 			return
 		# Give all 6 players XP so UpgradesUI will trigger at wave end, then end the wave quickly
 		for p_idx in range(RunData.get_player_count()):
-			RunData.add_xp(50, p_idx)
+			RunData.add_xp(20 if _autotest_target_players == 10 else 50, p_idx)
 			RunData.add_gold(100, p_idx)
 		if "_wave_timer" in current_scene and current_scene._wave_timer != null:
 			current_scene._wave_timer.start(0.5)
@@ -565,13 +680,208 @@ func _run_autotest_step(delta: float) -> void:
 		if "_end_wave_timer" in current_scene and current_scene._end_wave_timer != null and current_scene._end_wave_timer.time_left > 0.2:
 			current_scene._end_wave_timer.start(0.1)
 		if "_coop_upgrades_ui" in current_scene and current_scene._coop_upgrades_ui != null and current_scene._coop_upgrades_ui.visible:
-			ModLoaderLog.info("AUTOTEST [Stage 6]: CoopUpgradesUI visible for %d players! Selecting upgrades..." % RunData.get_player_count(), MOD_ID)
 			var upg_ui = current_scene._coop_upgrades_ui
+			if _autotest_target_players == 10:
+				ModLoaderLog.info("AUTOTEST [10P Upgrades Batch1]: batch_start=%d ctrl_idx=%d. Completing P1..P8..." % [
+					upg_ui._upgrades_batch_start, controlled_virtual_player_index
+				], MOD_ID)
+				var safety := 0
+				while safety < 32:
+					var any_p1_8 := false
+					for p_idx in range(min(8, RunData.get_player_count())):
+						if upg_ui._player_is_choosing[p_idx] and ItemService.upgrades.size() > 0:
+							upg_ui._on_choose_button_pressed(ItemService.upgrades[0], p_idx)
+							any_p1_8 = true
+					if not any_p1_8:
+						break
+					safety += 1
+				_autotest_stage = 61
+				return
+			ModLoaderLog.info("AUTOTEST [Stage 6]: CoopUpgradesUI visible for %d players! Selecting upgrades..." % RunData.get_player_count(), MOD_ID)
 			for p_idx in range(RunData.get_player_count()):
 				if upg_ui._player_is_choosing[p_idx] and ItemService.upgrades.size() > 0:
 					upg_ui._on_choose_button_pressed(ItemService.upgrades[0], p_idx)
 		return
 
+	if _autotest_stage == 61 and scene_name == "Main":
+		var upg_ui = current_scene._coop_upgrades_ui
+		if upg_ui != null and upg_ui.visible:
+			var fe8 = Utils.get_focus_emulator(8, upg_ui)
+			var c0 = upg_ui._get_player_container(0)
+			var c8 = upg_ui._get_player_container(8)
+			var best_btn = upg_ui._find_best_focusable_button(c8) if c8 != null else null
+			var btn_dis = best_btn.disabled if (best_btn is BaseButton) else false
+			ModLoaderLog.info("AUTOTEST [10P Upgrades Batch2]: batch_start=%d ctrl_idx=%d fe8_dev=%s fe8_proc=%s fe8_fc=%s best_btn=%s(dis=%s) c0_vis=%s c8_vis=%s gui_focus=%s" % [
+				upg_ui._upgrades_batch_start,
+				controlled_virtual_player_index,
+				str(fe8._device if fe8 != null else -99),
+				str(fe8.is_processing_input() if fe8 != null else false),
+				str(fe8.focused_control if fe8 != null else null),
+				str(best_btn),
+				str(btn_dis),
+				str(c0.visible if c0 != null else false),
+				str(c8.visible if c8 != null else false),
+				str(get_tree().get_root().gui_get_focus_owner())
+			], MOD_ID)
+			if fe8 == null or fe8.focused_control == null or btn_dis:
+				return
+			var ent_down := InputEventKey.new()
+			ent_down.scancode = KEY_ENTER
+			ent_down.pressed = true
+			Input.parse_input_event(ent_down)
+			_autotest_stage = 62
+		return
+
+	if _autotest_stage == 62 and scene_name == "Main":
+		var ent_up := InputEventKey.new()
+		ent_up.scancode = KEY_ENTER
+		ent_up.pressed = false
+		Input.parse_input_event(ent_up)
+		var upg_ui = current_scene._coop_upgrades_ui
+		if upg_ui != null and upg_ui.visible:
+			ModLoaderLog.info("AUTOTEST [10P Upgrades After P9 Enter]: p8_choosing=%s p9_choosing=%s ctrl_idx=%d gui_focus=%s" % [
+				str(upg_ui._player_is_choosing[8]),
+				str(upg_ui._player_is_choosing[9]),
+				controlled_virtual_player_index,
+				str(get_tree().get_root().gui_get_focus_owner())
+			], MOD_ID)
+			var ent2 := InputEventKey.new()
+			ent2.scancode = KEY_ENTER
+			ent2.pressed = true
+			Input.parse_input_event(ent2)
+			_autotest_stage = 63
+		return
+
+	if _autotest_stage == 63:
+		var ent2_up := InputEventKey.new()
+		ent2_up.scancode = KEY_ENTER
+		ent2_up.pressed = false
+		Input.parse_input_event(ent2_up)
+		if scene_name == "Main":
+			var upg_ui = current_scene._coop_upgrades_ui
+			if upg_ui != null and upg_ui.visible:
+				var safety := 0
+				while safety < 32:
+					var any_left := false
+					for p_idx in range(RunData.get_player_count()):
+						if upg_ui._player_is_choosing[p_idx] and ItemService.upgrades.size() > 0:
+							upg_ui._on_choose_button_pressed(ItemService.upgrades[0], p_idx)
+							any_left = true
+					if not any_left:
+						break
+					safety += 1
+		_autotest_stage = 6
+		return
+
+	if _autotest_stage == 6 and scene_name == "CoopShop":
+		if _autotest_target_players == 10:
+			# Test Tab cycling across 1 frame: verifies ctrl cycles AND P1 focus does NOT jump
+			var fe0 = Utils.get_focus_emulator(0, current_scene)
+			_autotest_temp_fc = fe0.focused_control if fe0 != null else null
+			var tab_d := InputEventKey.new()
+			tab_d.scancode = KEY_TAB
+			tab_d.pressed = true
+			Input.parse_input_event(tab_d)
+			_autotest_stage = 598
+			return
+	if _autotest_stage == 598 and scene_name == "CoopShop":
+		var tab_u := InputEventKey.new()
+		tab_u.scancode = KEY_TAB
+		tab_u.pressed = false
+		Input.parse_input_event(tab_u)
+		var fe0 = Utils.get_focus_emulator(0, current_scene)
+		var p0_fc_after = fe0.focused_control if fe0 != null else null
+		ModLoaderLog.info("AUTOTEST [CoopShop TabCheck]: ctrl_idx=%d, p0_fc_same=%s" % [
+			controlled_virtual_player_index, str(_autotest_temp_fc == p0_fc_after)
+		], MOD_ID)
+		# Switch keyboard control to Player 5 (index 4) and give gold
+		controlled_virtual_player_index = 4
+		_sync_controlled_player_devices()
+		RunData.add_gold(5000, 4)
+		var c4 = current_scene._get_coop_player_container(4)
+		var fe4 = Utils.get_focus_emulator(4, current_scene)
+		var bad_pidx := []
+		if c4 != null:
+			var stack := [c4]
+			while not stack.empty():
+				var n: Node = stack.pop_back()
+				if "player_index" in n and n.player_index != 4:
+					bad_pidx.push_back("%s.player_index=%s" % [n.name, str(n.player_index)])
+				if "_player_index" in n and n._player_index != 4:
+					bad_pidx.push_back("%s._player_index=%s" % [n.name, str(n._player_index)])
+				for ch in n.get_children():
+					stack.push_back(ch)
+		ModLoaderLog.info("AUTOTEST [P5 Shop Init]: c4=%s bad_pidx=%s fe4_dev=%s fe4_fc=%s gold=%d" % [
+			str(c4 != null), str(bad_pidx),
+			str(fe4._device if fe4 != null else -99),
+			str(fe4.focused_control if fe4 != null else null),
+			RunData.get_player_gold(4)
+		], MOD_ID)
+		_autotest_temp_fc = fe4.focused_control if fe4 != null else null
+		var act_d := InputEventAction.new()
+		act_d.action = "ui_down_7"
+		act_d.pressed = true
+		Input.parse_input_event(act_d)
+		var act_u := InputEventAction.new()
+		act_u.action = "ui_down_7"
+		act_u.pressed = false
+		Input.parse_input_event(act_u)
+		_autotest_stage = 600
+		return
+	if _autotest_stage == 600 and scene_name == "CoopShop":
+		var fe4 = Utils.get_focus_emulator(4, current_scene)
+		var fc_now = fe4.focused_control if fe4 != null else null
+		ModLoaderLog.info("AUTOTEST [P5 Shop Nav]: fe4_moved=%s (%s->%s)" % [
+			str(fc_now != _autotest_temp_fc), str(_autotest_temp_fc), str(fc_now)
+		], MOD_ID)
+		_autotest_temp_int = RunData.get_player_gold(4)
+		var ent_d := InputEventKey.new()
+		ent_d.scancode = KEY_ENTER
+		ent_d.pressed = true
+		Input.parse_input_event(ent_d)
+		var ent_u := InputEventKey.new()
+		ent_u.scancode = KEY_ENTER
+		ent_u.pressed = false
+		Input.parse_input_event(ent_u)
+		_autotest_stage = 601
+		return
+	if _autotest_stage == 601 and scene_name == "CoopShop":
+		var gold_after_buy: int = RunData.get_player_gold(4)
+		ModLoaderLog.info("AUTOTEST [P5 Shop Buy]: gold %d->%d" % [_autotest_temp_int, gold_after_buy], MOD_ID)
+		var c4 = current_scene._get_coop_player_container(4)
+		var gold_before_reroll: int = RunData.get_player_gold(4)
+		if c4 != null and c4.reroll_button != null:
+			c4.reroll_button.emit_signal("pressed")
+		var gold_after_reroll: int = RunData.get_player_gold(4)
+		var inv_el: Control = null
+		if c4 != null:
+			var stack := [c4]
+			while not stack.empty():
+				var n: Node = stack.pop_back()
+				if inv_el == null and n is BaseButton and n.name.begins_with("InventoryElement") and n.is_visible_in_tree():
+					inv_el = n
+				for ch in n.get_children():
+					stack.push_back(ch)
+		var w_popup_ok := false
+		if inv_el != null:
+			inv_el.grab_focus()
+			inv_el.emit_signal("pressed")
+			w_popup_ok = c4.item_popup.visible if c4.item_popup != null else false
+			if w_popup_ok and c4.item_popup.has_method("cancel"):
+				c4.item_popup.cancel()
+		if c4 != null and c4.go_button != null:
+			c4.go_button.emit_signal("pressed")
+		ModLoaderLog.info("AUTOTEST [P5 Shop Reroll+Popup+Go]: reroll %d->%d w_popup=%s p4_ready=%s" % [
+			gold_before_reroll, gold_after_reroll, str(w_popup_ok), str(current_scene._player_pressed_go_button[4])
+		], MOD_ID)
+		ModLoaderLog.info("AUTOTEST [10P CoopShop Batch1]: batch_start=%d ctrl_idx=%d. Readying P1..P8..." % [
+			current_scene._shop_batch_start, controlled_virtual_player_index
+		], MOD_ID)
+		for p_idx in range(min(8, RunData.get_player_count())):
+			if not current_scene._player_pressed_go_button[p_idx]:
+				current_scene._on_GoButton_pressed(p_idx)
+		_autotest_stage = 64
+		return
 	if _autotest_stage == 6 and scene_name == "CoopShop":
 		var p5_focus_before = Utils.get_player_focused_control(current_scene, 4)
 		var p5_fe = Utils.get_focus_emulator(4, current_scene)
@@ -594,6 +904,42 @@ func _run_autotest_step(delta: float) -> void:
 			p5_si0._button.focus_mode,
 			str(p5_focus_after_buy.name if p5_focus_after_buy != null else null),
 			str(p5_focus_after_buy == p5_si0._button)
+		], MOD_ID)
+		for p_idx in range(RunData.get_player_count()):
+			if not current_scene._player_pressed_go_button[p_idx]:
+				current_scene._on_GoButton_pressed(p_idx)
+		_autotest_stage = 7
+		return
+
+	if _autotest_stage == 64 and scene_name == "CoopShop":
+		var fe8 = Utils.get_focus_emulator(8, current_scene)
+		var c0 = current_scene._get_coop_player_container(0)
+		var c8 = current_scene._get_coop_player_container(8)
+		ModLoaderLog.info("AUTOTEST [10P CoopShop Batch2]: batch_start=%d ctrl_idx=%d fe8_dev=%s c0_vis=%s c8_vis=%s gui_focus=%s" % [
+			current_scene._shop_batch_start,
+			controlled_virtual_player_index,
+			str(fe8._device if fe8 != null else -99),
+			str(c0.visible if c0 != null else false),
+			str(c8.visible if c8 != null else false),
+			str(get_tree().get_root().gui_get_focus_owner())
+		], MOD_ID)
+		var tab_down := InputEventKey.new()
+		tab_down.scancode = KEY_TAB
+		tab_down.pressed = true
+		Input.parse_input_event(tab_down)
+		_autotest_stage = 65
+		return
+
+	if _autotest_stage == 65 and scene_name == "CoopShop":
+		var tab_up := InputEventKey.new()
+		tab_up.scancode = KEY_TAB
+		tab_up.pressed = false
+		Input.parse_input_event(tab_up)
+		var fe9 = Utils.get_focus_emulator(9, current_scene)
+		ModLoaderLog.info("AUTOTEST [10P CoopShop Tab]: ctrl_idx=%d fe9_dev=%s gui_focus=%s" % [
+			controlled_virtual_player_index,
+			str(fe9._device if fe9 != null else -99),
+			str(get_tree().get_root().gui_get_focus_owner())
 		], MOD_ID)
 		for p_idx in range(RunData.get_player_count()):
 			if not current_scene._player_pressed_go_button[p_idx]:
@@ -765,18 +1111,57 @@ func remove_virtual_player() -> bool:
 	return false
 
 
+func get_eligible_controlled_players() -> Array:
+	var eligible := []
+	var tree = get_tree()
+	if tree == null or tree.current_scene == null or not RunData.is_coop_run:
+		return eligible
+	var sc = tree.current_scene
+	var count: int = CoopService.connected_players.size()
+	if count <= 0:
+		return eligible
+
+	if sc.name == "DifficultySelection":
+		return [0]
+	if (sc.name == "WeaponSelection" or sc.name == "CoopShop") and sc.has_method("get_active_batch_players"):
+		eligible = sc.get_active_batch_players()
+		if not eligible.empty():
+			return eligible
+	if sc.name == "Main" and "_coop_upgrades_ui" in sc and sc._coop_upgrades_ui != null and sc._coop_upgrades_ui.visible:
+		if sc._coop_upgrades_ui.has_method("get_active_batch_players"):
+			eligible = sc._coop_upgrades_ui.get_active_batch_players()
+			if not eligible.empty():
+				return eligible
+
+	for i in range(count):
+		eligible.push_back(i)
+	return eligible
+
+
+func ensure_controlled_player_in_eligible() -> void:
+	var eligible: Array = get_eligible_controlled_players()
+	if eligible.empty():
+		return
+	var curr: int = 0 if controlled_virtual_player_index < 0 else controlled_virtual_player_index
+	if not eligible.has(curr):
+		var target: int = eligible[0]
+		controlled_virtual_player_index = -1 if target == 0 else target
+		if target > 0:
+			show_toast("Controlling Player %d (Active batch)" % (target + 1))
+	_sync_controlled_player_devices()
+
+
 func cycle_controlled_player() -> void:
-	var count = CoopService.connected_players.size()
-	if count <= 1:
-		controlled_virtual_player_index = -1
+	var eligible: Array = get_eligible_controlled_players()
+	if eligible.size() <= 1:
+		var only_p: int = eligible[0] if eligible.size() == 1 else 0
+		controlled_virtual_player_index = -1 if only_p == 0 else only_p
 		_sync_controlled_player_devices()
 		return
-	if controlled_virtual_player_index < 1:
-		controlled_virtual_player_index = 1
-	else:
-		controlled_virtual_player_index += 1
-	if controlled_virtual_player_index >= count:
-		controlled_virtual_player_index = -1
+	var curr: int = 0 if controlled_virtual_player_index < 0 else controlled_virtual_player_index
+	var pos: int = eligible.find(curr)
+	var next_p: int = eligible[0] if pos < 0 else eligible[(pos + 1) % eligible.size()]
+	controlled_virtual_player_index = -1 if next_p == 0 else next_p
 	_sync_controlled_player_devices()
 	if controlled_virtual_player_index < 0:
 		show_toast("Controlling Player 1 (Default)")
@@ -809,7 +1194,7 @@ func _sync_focus_emulators_recursive(node: Node) -> void:
 		node._device = new_dev
 		var is_kb: bool = (new_dev == CoopService.KEYBOARD_REMAPPED_DEVICE_ID)
 		if "focused_control" in node and is_instance_valid(node.focused_control):
-			if is_kb:
+			if is_kb and node.focused_control.is_visible_in_tree():
 				if "_focused_parent" in node and is_instance_valid(node._focused_parent):
 					for ch in node._focused_parent.get_children():
 						if ch is Control and ch.focus_mode == Control.FOCUS_NONE:
@@ -821,6 +1206,17 @@ func _sync_focus_emulators_recursive(node: Node) -> void:
 				node.focused_control.release_focus()
 	for child in node.get_children():
 		_sync_focus_emulators_recursive(child)
+
+
+func set_focus_emulators_active_set(scope_node: Node, active_indices: Array) -> void:
+	if scope_node == null:
+		return
+	for i in range(CoopService.connected_players.size()):
+		var fe = Utils.get_focus_emulator(i, scope_node)
+		if fe != null:
+			var is_active: bool = active_indices.has(i)
+			fe.set_process_input(is_active)
+			fe.set_process_unhandled_input(is_active)
 
 
 func clone_indexed_control(scene_root: Node, template_node: Node, base_name: String, new_one_based_index: int, register_unique: bool = true) -> Node:
