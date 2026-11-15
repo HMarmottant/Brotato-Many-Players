@@ -3,6 +3,9 @@ extends "res://ui/menus/run/weapon_selection.gd"
 const WEAPON_SEL_CAPACITY = 16
 
 var _extra_locked_panels := []
+var _weapon_batch_start := 0
+var _initial_inv_vis := []
+var _initial_locked_vis := []
 
 
 func _enter_tree() -> void:
@@ -30,18 +33,45 @@ func _get_locked_panels() -> Array:
 
 func _ready() -> void:
 	var p_count: int = RunData.get_player_count()
+	_weapon_batch_start = 0
+	var inv_containers := _get_inventory_containers()
+	var locked_panels := _get_locked_panels()
+	_initial_inv_vis.clear()
+	_initial_locked_vis.clear()
+	for i in range(p_count):
+		_initial_inv_vis.push_back(inv_containers[i].visible if i < inv_containers.size() and inv_containers[i] != null else false)
+		_initial_locked_vis.push_back(locked_panels[i].visible if i < locked_panels.size() and locked_panels[i] != null else false)
 	if p_count > 4:
-		var inventories = _get_inventories()
-		var cols: int = int(max(2 if p_count <= 8 else 1, int(16 / max(1, p_count))))
-		for inventory in inventories:
-			if inventory != null:
-				inventory.columns = cols
-				inventory.queue_set_focus_neighbours()
 		_apply_compact_weapon_selection_layout(p_count)
 
 
+func _process(_delta: float) -> void:
+	if not RunData.is_coop_run:
+		return
+	var p_count: int = RunData.get_player_count()
+	if p_count <= 8:
+		return
+	var batch_end: int = int(min(p_count, _weapon_batch_start + 8))
+	if batch_end >= p_count:
+		return
+	for i in range(_weapon_batch_start, batch_end):
+		if i >= _has_player_selected.size() or not _has_player_selected[i]:
+			return
+	_weapon_batch_start += 8
+	_apply_compact_weapon_selection_layout(p_count)
+
+
 func _apply_compact_weapon_selection_layout(p_count: int) -> void:
-	var slot_w: float = max(96.0, floor((1820.0 - float(p_count - 1) * 4.0) / float(p_count)))
+	var batch_end: int = int(min(p_count, _weapon_batch_start + 8)) if p_count > 8 else p_count
+	var visible_count: int = int(max(1, batch_end - _weapon_batch_start))
+	var inventories = _get_inventories()
+	var cols: int = int(max(2 if visible_count <= 8 else 1, int(16 / visible_count)))
+	for inventory in inventories:
+		if inventory != null:
+			inventory.columns = cols
+			inventory.queue_set_focus_neighbours()
+
+	var slot_w: float = max(96.0, floor((1820.0 - float(visible_count - 1) * 4.0) / float(visible_count)))
 	var panels := _get_panels()
 	var inv_containers := _get_inventory_containers()
 	var locked_panels := _get_locked_panels()
@@ -52,15 +82,19 @@ func _apply_compact_weapon_selection_layout(p_count: int) -> void:
 		inv_containers[0].get_parent().add_constant_override("separation", 4)
 
 	for i in range(p_count):
+		var in_batch: bool = (i >= _weapon_batch_start and i < batch_end) if p_count > 8 else true
 		if i < panels.size() and panels[i] != null:
 			var panel = panels[i]
+			panel.visible = in_batch
 			panel.rect_min_size.x = slot_w
 			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if i < inv_containers.size() and inv_containers[i] != null:
 			var ic = inv_containers[i]
+			ic.visible = in_batch and (_initial_inv_vis[i] if i < _initial_inv_vis.size() else true)
 			ic.rect_min_size.x = slot_w
 			ic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if i < locked_panels.size() and locked_panels[i] != null:
+			locked_panels[i].visible = in_batch and (_initial_locked_vis[i] if i < _initial_locked_vis.size() else false)
 			locked_panels[i].rect_min_size.x = slot_w
 
 

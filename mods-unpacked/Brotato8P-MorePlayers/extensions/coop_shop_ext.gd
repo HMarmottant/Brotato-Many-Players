@@ -4,6 +4,7 @@ const COOP_SHOP_CAPACITY = 16
 
 var _extra_player_containers := []
 var _extra_stat_popups := []
+var _shop_batch_start := 0
 
 
 func _get_mp_service() -> Node:
@@ -42,6 +43,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	var player_count: int = RunData.get_player_count()
+	_shop_batch_start = 0
 	var total_containers: int = 4 + _extra_player_containers.size()
 	for i in range(4, total_containers):
 		var c = _get_coop_player_container(i)
@@ -62,12 +64,44 @@ func _apply_coop_shop_layout(player_count: int) -> void:
 	var hbox = _player_container1.get_parent()
 	if not (hbox is Control):
 		return
+
+	var batch_end: int = int(min(player_count, _shop_batch_start + 8)) if player_count > 8 else player_count
+	var visible_count: int = int(max(1, batch_end - _shop_batch_start))
+
+	for i in range(player_count):
+		var c_node: Control = _get_coop_player_container(i)
+		if c_node != null:
+			var in_batch := (i >= _shop_batch_start and i < batch_end) if player_count > 8 else true
+			c_node.visible = in_batch
+			if in_batch and Utils.get_player_focused_control(self, i) == null:
+				Utils.focus_player_control(_get_default_focus_control(i), i)
+
 	if hbox is HBoxContainer:
-		hbox.add_constant_override("separation", 6 if player_count > 4 else 16)
-	var scale_x: float = clamp(4.0 / float(player_count), 0.24, 1.0)
+		hbox.add_constant_override("separation", 6 if visible_count > 4 else 16)
+	var scale_x: float = clamp(4.0 / float(visible_count), 0.5, 1.0)
 	hbox.rect_scale = Vector2(scale_x, scale_x)
 	hbox.rect_position = Vector2(0.0, (1080.0 - 1080.0 * scale_x) * 0.5)
 	hbox.rect_size = Vector2(1920.0 / scale_x, 1080.0)
+
+
+func _on_GoButton_pressed(player_index: int) -> void:
+	var player_count: int = RunData.get_player_count()
+	if player_count > 8:
+		var batch_end: int = int(min(player_count, _shop_batch_start + 8))
+		if player_index < _shop_batch_start or player_index >= batch_end:
+			return
+	._on_GoButton_pressed(player_index)
+	if player_count > 8:
+		var batch_end: int = int(min(player_count, _shop_batch_start + 8))
+		if batch_end < player_count:
+			var all_ready := true
+			for i in range(_shop_batch_start, batch_end):
+				if i >= _player_pressed_go_button.size() or not _player_pressed_go_button[i]:
+					all_ready = false
+					break
+			if all_ready:
+				_shop_batch_start += 8
+				call_deferred("_apply_coop_shop_layout", player_count)
 
 
 func _get_coop_player_container(player_index: int) -> CoopShopPlayerContainer:

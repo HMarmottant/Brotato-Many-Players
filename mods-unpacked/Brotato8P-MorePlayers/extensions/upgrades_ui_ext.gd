@@ -4,6 +4,7 @@ const CAPACITY = 16
 
 var _extra_player_containers := []
 var _extra_stat_popups := []
+var _upgrades_batch_start := 0
 
 
 func _get_mp_service() -> Node:
@@ -104,6 +105,7 @@ func _ready() -> void:
 			_setup_extra_weapons_inventory(player_index)
 
 		if RunData.is_coop_run:
+			connect("visibility_changed", self, "_on_coop_upgrades_visibility_changed")
 			call_deferred("_apply_coop_upgrades_layout", player_count)
 
 
@@ -131,15 +133,69 @@ func _setup_extra_weapons_inventory(player_index: int) -> void:
 	_get_player_container(player_index).focus_blockers = [weapons_container, item_popup]
 
 
+func _on_coop_upgrades_visibility_changed() -> void:
+	if not visible or not RunData.is_coop_run:
+		return
+	_upgrades_batch_start = 0
+	var player_count: int = RunData.get_player_count()
+	if player_count > 8:
+		_advance_upgrades_batch_to_active(player_count)
+	call_deferred("_apply_coop_upgrades_layout", player_count)
+
+
+func _process(_delta: float) -> void:
+	if not visible or not RunData.is_coop_run:
+		return
+	var player_count: int = RunData.get_player_count()
+	if player_count <= 8:
+		return
+	var batch_end: int = int(min(player_count, _upgrades_batch_start + 8))
+	var any_choosing_in_batch := false
+	for i in range(_upgrades_batch_start, batch_end):
+		if i < _player_is_choosing.size() and _player_is_choosing[i]:
+			any_choosing_in_batch = true
+			break
+	if not any_choosing_in_batch and batch_end < player_count:
+		_upgrades_batch_start += 8
+		_advance_upgrades_batch_to_active(player_count)
+		_apply_coop_upgrades_layout(player_count)
+
+
+func _advance_upgrades_batch_to_active(player_count: int) -> void:
+	while _upgrades_batch_start < player_count:
+		var batch_end: int = int(min(player_count, _upgrades_batch_start + 8))
+		for i in range(_upgrades_batch_start, batch_end):
+			if i < _player_is_choosing.size() and _player_is_choosing[i]:
+				return
+		_upgrades_batch_start += 8
+	_upgrades_batch_start = 0
+
+
 func _apply_coop_upgrades_layout(player_count: int) -> void:
 	if _player_container1 == null:
 		return
 	var hbox = _player_container1.get_parent()
 	if not (hbox is Control):
 		return
+
+	var batch_end: int = int(min(player_count, _upgrades_batch_start + 8)) if player_count > 8 else player_count
+	var visible_count := 0
+	if player_count > 8:
+		for i in range(player_count):
+			var c_node: Control = _get_player_container(i)
+			if c_node != null:
+				var in_batch: bool = (i >= _upgrades_batch_start and i < batch_end)
+				var is_choosing: bool = (i < _player_is_choosing.size() and bool(_player_is_choosing[i]))
+				c_node.visible = in_batch and is_choosing
+				if c_node.visible:
+					visible_count += 1
+	else:
+		visible_count = player_count
+	visible_count = int(max(1, visible_count))
+
 	if hbox is HBoxContainer:
-		hbox.add_constant_override("separation", 6 if player_count > 4 else 16)
-	var scale_x: float = clamp(4.0 / float(player_count), 0.24, 1.0)
+		hbox.add_constant_override("separation", 6 if visible_count > 4 else 16)
+	var scale_x: float = clamp(4.0 / float(visible_count), 0.5, 1.0)
 	hbox.rect_scale = Vector2(scale_x, scale_x)
 	hbox.rect_position = Vector2(0.0, (1080.0 - 1080.0 * scale_x) * 0.5)
 	hbox.rect_size = Vector2(1920.0 / scale_x, 1080.0)
