@@ -173,6 +173,9 @@ func _arrange_multiplayer_hud(p_count: int) -> void:
 		overlay.margin_bottom = 0.0
 		overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ui_root.add_child(overlay)
+		ui_root.move_child(overlay, 0)
+	elif overlay.get_index() != 0:
+		ui_root.move_child(overlay, 0)
 
 	var left_count: int = int(floor(float(p_count) / 2.0))
 	var right_count: int = p_count - left_count

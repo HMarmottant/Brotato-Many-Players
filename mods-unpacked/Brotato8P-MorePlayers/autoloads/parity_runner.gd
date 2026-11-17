@@ -409,6 +409,13 @@ func step(delta: float) -> void:
 					if c != null and c.visible:
 						vis_c.push_back(c)
 				_check_controls_layout("UpgradesUI", vis_c, b_start)
+			var ui_parent = upg.get_parent()
+			var mp_overlay = ui_parent.get_node_or_null("MPHudOverlay") if ui_parent != null else null
+			if mp_overlay != null:
+				if mp_overlay.get_index() >= upg.get_index():
+					_fail("UpgradesUI", -1, "hud_overlay_z_order", "MPHudOverlay idx=%d >= upg idx=%d" % [mp_overlay.get_index(), upg.get_index()])
+				else:
+					_pass()
 			if target_players > 1 and upg.has_method("get_active_batch_players"):
 				_player_queue = upg.get_active_batch_players()
 			else:
@@ -660,6 +667,40 @@ func step(delta: float) -> void:
 					c_fb.go_button.emit_signal("pressed")
 			else:
 				_pass()
+			if _q_idx == 0 and target_players >= 4 and _player_queue.size() >= 2:
+				_saved_gold = _player_queue.size()
+				_substep = 44
+				_wait_frames = 2
+				return
+			_q_idx += 1
+			_substep = 0
+			_wait_frames = 3
+			return
+		elif _substep == 44:
+			var td_fc := InputEventKey.new()
+			td_fc.scancode = KEY_TAB
+			td_fc.pressed = true
+			Input.parse_input_event(td_fc)
+			_substep = 45
+			_wait_frames = 2
+			return
+		elif _substep == 45:
+			var tu_fc := InputEventKey.new()
+			tu_fc.scancode = KEY_TAB
+			tu_fc.pressed = false
+			Input.parse_input_event(tu_fc)
+			if "_player_pressed_go_button" in sc and not bool(sc._player_pressed_go_button[p_idx]):
+				_fail(sname, p_idx, "tab_full_cycle_ready", "_player_pressed_go_button[%d]=false rem=%d" % [p_idx, _saved_gold])
+				var c_fb2 = sc._get_coop_player_container(p_idx)
+				if c_fb2 != null and c_fb2.go_button != null:
+					c_fb2.go_button.emit_signal("pressed")
+			else:
+				_pass()
+			_saved_gold -= 1
+			if _saved_gold > 0:
+				_substep = 44
+				_wait_frames = 2
+				return
 			_q_idx += 1
 			_substep = 0
 			_wait_frames = 3

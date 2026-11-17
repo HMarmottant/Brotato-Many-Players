@@ -25,6 +25,7 @@ const EXTENSIONS = [
 	"weapon_selection_ext.gd",
 	"difficulty_selection_ext.gd",
 	"entity_spawner_ext.gd",
+	"stats_manager_ext.gd",
 	"player_movement_behavior_ext.gd",
 	"main_ext.gd",
 	"upgrades_ui_ext.gd",

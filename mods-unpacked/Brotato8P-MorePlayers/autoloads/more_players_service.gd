@@ -27,6 +27,7 @@ const PLAYER_COLORS = [
 
 var virtual_devices := []
 var controlled_virtual_player_index := -1
+var is_syncing_virtual_devices := false
 var _hud_layer: CanvasLayer = null
 var _status_label: Label = null
 var _help_label: Label = null
@@ -50,6 +51,7 @@ var _hotkey_tab_down := false
 var _hotkey_f5_down := false
 var _hotkey_f6_down := false
 var _parity_runner = null
+var _crash_runner = null
 
 
 func _ready() -> void:
@@ -64,6 +66,11 @@ func _ready() -> void:
 		if pr_script != null:
 			_parity_runner = pr_script.new()
 			_parity_runner.setup(self)
+	if OS.get_environment("BROTATO_8P_CRASH") != "":
+		var cr_script = load("res://mods-unpacked/Brotato8P-MorePlayers/autoloads/crash_runner.gd")
+		if cr_script != null:
+			_crash_runner = cr_script.new()
+			_crash_runner.setup(self)
 	var at_env := OS.get_environment("BROTATO_8P_AUTOTEST")
 	if at_env == "1" or at_env == "2" or at_env == "3" or at_env == "4" or at_env == "5":
 		_autotest_enabled = true
@@ -265,6 +272,8 @@ func _process(delta: float) -> void:
 		_run_autotest_step(delta)
 	if _parity_runner != null:
 		_parity_runner.step(delta)
+	if _crash_runner != null:
+		_crash_runner.step(delta)
 
 
 func _run_autotest_step(delta: float) -> void:
@@ -1185,13 +1194,15 @@ func _sync_controlled_player_devices() -> void:
 	var tree = get_tree()
 	if tree == null or tree.current_scene == null:
 		return
+	var sc = tree.current_scene
+	is_syncing_virtual_devices = true
 	var root = tree.get_root()
 	if root != null:
 		var fo = root.gui_get_focus_owner()
 		if fo != null and is_instance_valid(fo):
 			fo.release_focus()
-	var sc = tree.current_scene
 	_sync_focus_emulators_recursive(sc)
+	is_syncing_virtual_devices = false
 	if sc.name == "Main" and "_players" in sc:
 		for p in sc._players:
 			if not is_instance_valid(p) or not ("player_index" in p):

@@ -87,6 +87,12 @@ func _apply_coop_shop_layout(player_count: int) -> void:
 	var batch_end: int = int(min(player_count, _shop_batch_start + 8)) if player_count > 8 else player_count
 	var visible_count: int = int(max(1, batch_end - _shop_batch_start))
 
+	var mp = _get_mp_service()
+	var prev_sync := false
+	if mp != null:
+		prev_sync = mp.is_syncing_virtual_devices
+		mp.is_syncing_virtual_devices = true
+
 	var active_indices := []
 	for i in range(player_count):
 		var c_node: Control = _get_coop_player_container(i)
@@ -103,11 +109,11 @@ func _apply_coop_shop_layout(player_count: int) -> void:
 	_fit_shop_hbox()
 	call_deferred("_fit_shop_hbox")
 
-	var mp = _get_mp_service()
 	if mp != null:
 		mp.set_focus_emulators_active_set(self, active_indices)
 		mp.ensure_controlled_player_in_eligible()
 		mp.call_deferred("ensure_controlled_player_in_eligible")
+		mp.is_syncing_virtual_devices = prev_sync
 
 
 func _fit_shop_hbox() -> void:
@@ -142,6 +148,22 @@ func _fit_shop_hbox() -> void:
 	hbox.rect_scale = Vector2(scale_x, scale_x)
 	hbox.rect_size = Vector2(logical_w, 1080.0)
 	hbox.rect_position = Vector2((1920.0 - logical_w * scale_x) * 0.5, (1080.0 - 1080.0 * scale_x) * 0.5)
+
+
+func _on_GoButton_focus_exited(player_index: int) -> void:
+	var mp = _get_mp_service()
+	if mp != null and mp.is_syncing_virtual_devices:
+		return
+	var player_count: int = RunData.get_player_count()
+	if player_count > 8:
+		var batch_end: int = int(min(player_count, _shop_batch_start + 8))
+		if player_index < _shop_batch_start or player_index >= batch_end:
+			return
+	var c = _get_coop_player_container(player_index)
+	var fc = Utils.get_player_focused_control(self, player_index)
+	if c != null and c.go_button != null and fc == c.go_button:
+		return
+	._on_GoButton_focus_exited(player_index)
 
 
 func _on_GoButton_pressed(player_index: int) -> void:
