@@ -5,6 +5,8 @@ extends Reference
 
 var mp: Node = null
 var target_players := 1
+var end_run_mode := false
+var chest_mode := false
 var active := false
 var finished := false
 
@@ -31,11 +33,15 @@ func setup(mp_node: Node) -> void:
 	var env := OS.get_environment("BROTATO_8P_PARITY")
 	if env == "":
 		return
-	target_players = int(env)
+	var parts := env.split(":")
+	target_players = int(parts[0])
 	if target_players < 1:
 		target_players = 1
+	end_run_mode = parts.has("endrun")
+	chest_mode = parts.has("chest")
 	active = true
-	ModLoaderLog.info("PARITY [N=%d]: Parity runner enabled" % target_players, mp.MOD_ID)
+	AudioServer.set_bus_mute(0, true)
+	ModLoaderLog.info("PARITY [N=%d endrun=%s chest=%s]: Parity runner enabled" % [target_players, str(end_run_mode), str(chest_mode)], mp.MOD_ID)
 
 
 func _pass() -> void:
@@ -374,8 +380,27 @@ func step(delta: float) -> void:
 					_fail("Main", -1, "spawn_count", "expected=%d actual=%d" % [target_players, sc._players.size()])
 				else:
 					_pass()
-			for i in range(target_players):
-				RunData.add_xp(18, i)
+			if end_run_mode:
+				_phase = "wait_end_run"
+				_timer = 0.0
+				_wait_frames = 10
+				return
+			if chest_mode and "_consumables_to_process" in sc:
+				var box_res = null
+				for c_res in ItemService.consumables:
+					if c_res != null and "my_id_hash" in c_res and c_res.my_id_hash == Keys.consumable_item_box_hash:
+						box_res = c_res
+						break
+				if box_res != null:
+					for i in range(target_players):
+						if i < sc._consumables_to_process.size():
+							sc._consumables_to_process[i].push_back(box_res)
+				else:
+					for i in range(target_players):
+						RunData.add_xp(18, i)
+			else:
+				for i in range(target_players):
+					RunData.add_xp(18, i)
 			if "_wave_timer" in sc and sc._wave_timer != null:
 				sc._wave_timer.start(0.5)
 			elif sc.has_method("_on_wave_ended"):
@@ -713,3 +738,100 @@ func step(delta: float) -> void:
 		else:
 			_pass()
 		_done()
+		return
+
+	# 9. EndRun Parity Mode (everyone dies -> RetryWave -> CoopEndRun)
+	if _phase == "wait_end_run" and sname == "Main":
+		if "_wave_timer" in sc and sc._wave_timer != null and sc._wave_timer.time_left > 18.0:
+			_wait_frames = 5
+			return
+		var dead_c := 0
+		if "_players" in sc:
+			for p in sc._players:
+				if is_instance_valid(p) and "dead" in p:
+					if not p.dead:
+						if p.has_method("die"):
+							p.die(Entity.DieArgs.new())
+						elif p.has_method("take_damage"):
+							p.take_damage(9999)
+					if p.dead:
+						dead_c += 1
+		if "_end_wave_timer" in sc and sc._end_wave_timer != null and sc._end_wave_timer.time_left > 0.2:
+			sc._end_wave_timer.start(0.1)
+		var ui_n = sc.get_node_or_null("UI")
+		var retry_n = ui_n.get_node_or_null("RetryWave") if ui_n != null else null
+		_q_idx += 1
+		if _q_idx % 20 == 1:
+			ModLoaderLog.info("PARITY [N=%d]: wait_end_run dead=%d tl=%.2f retry_v=%s" % [target_players, dead_c, sc._wave_timer.time_left if ("_wave_timer" in sc and sc._wave_timer != null) else -1.0, str(retry_n.visible if retry_n != null else false)], mp.MOD_ID)
+		if retry_n != null and retry_n.visible:
+			var btns := []
+			for ch in retry_n.get_children():
+				_collect_buttons(ch, btns)
+			var end_btn: BaseButton = null
+			for b in btns:
+				if "cancel" in b.name.to_lower() or "ok" in b.name.to_lower() or "end" in b.name.to_lower():
+					end_btn = b
+					break
+			if end_btn == null and btns.size() > 0:
+				end_btn = btns[btns.size() - 1]
+			if end_btn != null:
+				ModLoaderLog.info("PARITY [N=%d]: RetryWave pressing %s" % [target_players, end_btn.name], mp.MOD_ID)
+				end_btn.emit_signal("pressed")
+				_wait_frames = 15
+				return
+		_wait_frames = 5
+		return
+
+	if (_phase == "wait_end_run" or _phase == "end_run") and (sname == "CoopEndRun" or sname == "EndRun"):
+		if _phase != "end_run":
+			_phase = "end_run"
+			_wait_frames = 10
+			return
+		ModLoaderLog.info("PARITY [N=%d]: Entered %s" % [target_players, sname], mp.MOD_ID)
+		var pcs: Array = sc.player_containers if "player_containers" in sc else []
+		if pcs.size() < target_players:
+			_fail(sname, -1, "player_containers_count", "expected>=%d actual=%d" % [target_players, pcs.size()])
+		else:
+			_pass()
+		var vis_c := []
+		for i in range(min(target_players, pcs.size())):
+			var pc = pcs[i]
+			if pc == null or not is_instance_valid(pc) or not pc.visible:
+				_fail(sname, i, "container_visible", "null or hidden")
+			else:
+				_pass()
+				vis_c.push_back(pc)
+				if "player_index" in pc and pc.player_index != i:
+					_fail(sname, i, "container_player_index", "expected=%d actual=%d" % [i, pc.player_index])
+				else:
+					_pass()
+		_check_controls_layout(sname, vis_c, 0)
+		for bname in ["RestartButton", "NewRunButton", "ExitButton"]:
+			var b = sc.find_node(bname, true, false)
+			if b == null or not (b is Control) or not b.is_visible_in_tree():
+				_fail(sname, -1, "button_visible_" + bname, "missing or hidden")
+			else:
+				var br := Rect2(b.get_global_transform_with_canvas().origin, b.rect_size * b.get_global_transform_with_canvas().get_scale())
+				if br.position.x < -4.0 or br.position.y < -4.0 or br.end.x > 1924.0 or br.end.y > 1084.0:
+					_fail(sname, -1, "button_bounds_" + bname, "rect=%s" % str(br))
+				else:
+					_pass()
+				for ci in range(vis_c.size()):
+					var cr := Rect2(vis_c[ci].get_global_transform_with_canvas().origin, vis_c[ci].rect_size * vis_c[ci].get_global_transform_with_canvas().get_scale())
+					if br.intersects(cr):
+						_fail(sname, ci, "button_overlap_" + bname, "btn=%s container=%s" % [str(br), str(cr)])
+					else:
+						_pass()
+		var elig: Array = mp.get_eligible_controlled_players()
+		if elig.size() != target_players:
+			_fail(sname, -1, "eligible_players", "expected=%d actual=%d" % [target_players, elig.size()])
+		else:
+			_pass()
+		_done()
+
+
+func _collect_buttons(node: Node, out: Array) -> void:
+	if node is BaseButton and node.is_visible_in_tree() and not node.disabled:
+		out.push_back(node)
+	for ch in node.get_children():
+		_collect_buttons(ch, out)

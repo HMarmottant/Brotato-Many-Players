@@ -46,6 +46,7 @@ func setup(mp_node: Node) -> void:
 	invuln_p0 = parts.has("invuln")
 	invuln_all = parts.has("invulnall")
 	active = true
+	AudioServer.set_bus_mute(0, true)
 	ModLoaderLog.info("CRASH_TEST [N=%d kill=%s]: Enabled" % [target_players, str(kill_some)], mp.MOD_ID)
 
 

@@ -1,10 +1,11 @@
 extends "res://ui/menus/shop/coop_shop.gd"
 
 const COOP_SHOP_CAPACITY = 16
+const TWO_ROW_MIN_PLAYERS = 7
 
 var _extra_player_containers := []
 var _extra_stat_popups := []
-var _shop_batch_start := 0
+var _shop_row2_hbox: HBoxContainer = null
 
 
 func _get_mp_service() -> Node:
@@ -25,12 +26,28 @@ func _enter_tree() -> void:
 
 	_extra_player_containers.clear()
 	_extra_stat_popups.clear()
+	_shop_row2_hbox = null
 
 	var player_count: int = RunData.get_real_player_count() if RunData.has_method("get_real_player_count") else RunData.get_player_count()
+	var row1_count: int = int(ceil(float(player_count) / 2.0)) if player_count >= TWO_ROW_MIN_PLAYERS else player_count
+	if player_count >= TWO_ROW_MIN_PLAYERS and c4 != null and c4.get_parent() != null and c4.get_parent().get_parent() != null:
+		var row1_hbox = c4.get_parent()
+		var content_node = row1_hbox.get_parent()
+		_shop_row2_hbox = HBoxContainer.new()
+		_shop_row2_hbox.name = "HBoxContainerRow2"
+		_shop_row2_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content_node.add_child(_shop_row2_hbox)
+		content_node.move_child(_shop_row2_hbox, row1_hbox.get_index() + 1)
+
 	for i in range(5, min(COOP_SHOP_CAPACITY, player_count) + 1):
 		if c4 != null:
 			var c_clone = mp.clone_indexed_control(self, c4, "CoopShopPlayerContainer", i, true)
 			if c_clone != null:
+				if _shop_row2_hbox != null and i > row1_count:
+					c_clone.get_parent().remove_child(c_clone)
+					_shop_row2_hbox.add_child(c_clone)
+					c_clone.owner = self
+					c_clone.unique_name_in_owner = true
 				c_clone.visible = (i - 1) < player_count
 				_extra_player_containers.push_back(c_clone)
 		if sp4 != null:
@@ -38,12 +55,17 @@ func _enter_tree() -> void:
 			if sp_clone != null:
 				_extra_stat_popups.push_back(sp_clone)
 		if fe4 != null:
-			mp.clone_focus_emulator(self, fe4, i)
+			var fe_clone = mp.clone_focus_emulator(self, fe4, i)
+			if fe_clone != null and _shop_row2_hbox != null and i > row1_count and "focus_base_data" in fe_clone and fe_clone.focus_base_data != null:
+				for base_res in fe_clone.focus_base_data:
+					if base_res != null and "path" in base_res:
+						var p_str := str(base_res.path)
+						if "HBoxContainer2" in p_str:
+							base_res.path = NodePath(p_str.replace("HBoxContainer2", "HBoxContainerRow2"))
 
 
 func _ready() -> void:
 	var player_count: int = RunData.get_player_count()
-	_shop_batch_start = 0
 	var total_containers: int = 4 + _extra_player_containers.size()
 	for i in range(4, total_containers):
 		var c = _get_coop_player_container(i)
@@ -70,9 +92,8 @@ func _ready() -> void:
 
 func get_active_batch_players() -> Array:
 	var player_count: int = RunData.get_player_count()
-	var batch_end: int = int(min(player_count, _shop_batch_start + 8)) if player_count > 8 else player_count
 	var ret := []
-	for i in range(_shop_batch_start, batch_end):
+	for i in range(player_count):
 		ret.push_back(i)
 	return ret
 
@@ -84,9 +105,6 @@ func _apply_coop_shop_layout(player_count: int) -> void:
 	if not (hbox is Control):
 		return
 
-	var batch_end: int = int(min(player_count, _shop_batch_start + 8)) if player_count > 8 else player_count
-	var visible_count: int = int(max(1, batch_end - _shop_batch_start))
-
 	var mp = _get_mp_service()
 	var prev_sync := false
 	if mp != null:
@@ -97,14 +115,11 @@ func _apply_coop_shop_layout(player_count: int) -> void:
 	for i in range(player_count):
 		var c_node: Control = _get_coop_player_container(i)
 		if c_node != null:
-			var in_batch := (i >= _shop_batch_start and i < batch_end) if player_count > 8 else true
-			if in_batch:
-				active_indices.push_back(i)
-			c_node.visible = in_batch
-			if in_batch:
-				var fc = Utils.get_player_focused_control(self, i)
-				if fc == null or not is_instance_valid(fc) or not fc.is_visible_in_tree():
-					Utils.call_deferred("focus_player_control", _get_default_focus_control(i), i)
+			active_indices.push_back(i)
+			c_node.visible = true
+			var fc = Utils.get_player_focused_control(self, i)
+			if fc == null or not is_instance_valid(fc) or not fc.is_visible_in_tree():
+				Utils.call_deferred("focus_player_control", _get_default_focus_control(i), i)
 
 	_fit_shop_hbox()
 	call_deferred("_fit_shop_hbox")
@@ -116,23 +131,7 @@ func _apply_coop_shop_layout(player_count: int) -> void:
 		mp.is_syncing_virtual_devices = prev_sync
 
 
-func _fit_shop_hbox() -> void:
-	if _player_container1 == null or not is_instance_valid(_player_container1):
-		return
-	var hbox = _player_container1.get_parent()
-	if not (hbox is Control):
-		return
-	var player_count: int = RunData.get_player_count()
-	var visible_count := 0
-	for i in range(player_count):
-		var c = _get_coop_player_container(i)
-		if c != null and c.visible:
-			visible_count += 1
-	visible_count = int(max(1, visible_count))
-	var sep: int = 6 if visible_count > 4 else 16
-	if hbox is HBoxContainer:
-		hbox.add_constant_override("separation", sep)
-		hbox.alignment = BoxContainer.ALIGN_CENTER
+func _measure_row_width(hbox: Node, sep: int) -> float:
 	var content_w := 0.0
 	var vis_n := 0
 	for ch in hbox.get_children():
@@ -141,8 +140,56 @@ func _fit_shop_hbox() -> void:
 			vis_n += 1
 	if vis_n > 1:
 		content_w += float(sep) * float(vis_n - 1)
-	var est_w: float = float(visible_count) * 536.0 + float(max(0, visible_count - 1)) * float(sep)
-	var used_w: float = max(max(hbox.get_combined_minimum_size().x, content_w), est_w if visible_count > 4 else 0.0)
+	var est_w: float = float(vis_n) * 536.0 + float(max(0, vis_n - 1)) * float(sep)
+	return max(max(hbox.get_combined_minimum_size().x, content_w), est_w if vis_n > 4 else 0.0)
+
+
+func _fit_shop_hbox() -> void:
+	if _player_container1 == null or not is_instance_valid(_player_container1):
+		return
+	var hbox = _player_container1.get_parent()
+	if not (hbox is Control):
+		return
+	var player_count: int = RunData.get_player_count()
+	var sep := 16
+
+	if _shop_row2_hbox != null and is_instance_valid(_shop_row2_hbox) and player_count >= TWO_ROW_MIN_PLAYERS:
+		sep = 8
+		if hbox is HBoxContainer:
+			hbox.add_constant_override("separation", sep)
+			hbox.alignment = BoxContainer.ALIGN_CENTER
+		_shop_row2_hbox.add_constant_override("separation", sep)
+		_shop_row2_hbox.alignment = BoxContainer.ALIGN_CENTER
+
+		var w1: float = _measure_row_width(hbox, sep)
+		var w2: float = _measure_row_width(_shop_row2_hbox, sep)
+		var max_w: float = max(w1, w2)
+		var row_h := 1080.0
+		var row_sep := 180.0
+		var total_h: float = row_h * 2.0 + row_sep
+		var scale_xy: float = clamp(min(1880.0 / max(1.0, max_w), 1040.0 / total_h), 0.30, 1.0)
+		var top_y: float = (1080.0 - total_h * scale_xy) * 0.5
+
+		hbox.rect_scale = Vector2(scale_xy, scale_xy)
+		hbox.rect_size = Vector2(w1, row_h)
+		hbox.rect_position = Vector2((1920.0 - w1 * scale_xy) * 0.5, top_y)
+
+		_shop_row2_hbox.rect_scale = Vector2(scale_xy, scale_xy)
+		_shop_row2_hbox.rect_size = Vector2(w2, row_h)
+		_shop_row2_hbox.rect_position = Vector2((1920.0 - w2 * scale_xy) * 0.5, top_y + (row_h + row_sep) * scale_xy)
+		return
+
+	var visible_count := 0
+	for i in range(player_count):
+		var c = _get_coop_player_container(i)
+		if c != null and c.visible:
+			visible_count += 1
+	visible_count = int(max(1, visible_count))
+	sep = 6 if visible_count > 4 else 16
+	if hbox is HBoxContainer:
+		hbox.add_constant_override("separation", sep)
+		hbox.alignment = BoxContainer.ALIGN_CENTER
+	var used_w: float = _measure_row_width(hbox, sep)
 	var scale_x: float = clamp(1880.0 / max(1.0, used_w), 0.30, 1.0)
 	var logical_w: float = used_w
 	hbox.rect_scale = Vector2(scale_x, scale_x)
@@ -154,11 +201,6 @@ func _on_GoButton_focus_exited(player_index: int) -> void:
 	var mp = _get_mp_service()
 	if mp != null and mp.is_syncing_virtual_devices:
 		return
-	var player_count: int = RunData.get_player_count()
-	if player_count > 8:
-		var batch_end: int = int(min(player_count, _shop_batch_start + 8))
-		if player_index < _shop_batch_start or player_index >= batch_end:
-			return
 	var c = _get_coop_player_container(player_index)
 	var fc = Utils.get_player_focused_control(self, player_index)
 	if c != null and c.go_button != null and fc == c.go_button:
@@ -167,23 +209,7 @@ func _on_GoButton_focus_exited(player_index: int) -> void:
 
 
 func _on_GoButton_pressed(player_index: int) -> void:
-	var player_count: int = RunData.get_player_count()
-	if player_count > 8:
-		var batch_end: int = int(min(player_count, _shop_batch_start + 8))
-		if player_index < _shop_batch_start or player_index >= batch_end:
-			return
 	._on_GoButton_pressed(player_index)
-	if player_count > 8:
-		var batch_end: int = int(min(player_count, _shop_batch_start + 8))
-		if batch_end < player_count:
-			var all_ready := true
-			for i in range(_shop_batch_start, batch_end):
-				if i >= _player_pressed_go_button.size() or not _player_pressed_go_button[i]:
-					all_ready = false
-					break
-			if all_ready:
-				_shop_batch_start += 8
-				call_deferred("_apply_coop_shop_layout", player_count)
 
 
 func _get_coop_player_container(player_index: int) -> CoopShopPlayerContainer:

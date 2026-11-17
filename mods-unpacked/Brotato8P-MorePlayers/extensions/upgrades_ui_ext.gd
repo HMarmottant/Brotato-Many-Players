@@ -1,10 +1,11 @@
 extends "res://ui/menus/ingame/upgrades_ui.gd"
 
 const CAPACITY = 16
+const TWO_ROW_MIN_PLAYERS = 7
 
 var _extra_player_containers := []
 var _extra_stat_popups := []
-var _upgrades_batch_start := 0
+var _upgrades_row2_hbox: HBoxContainer = null
 var _last_choosing_sig := ""
 
 
@@ -41,12 +42,28 @@ func _enter_tree() -> void:
 
 	_extra_player_containers.clear()
 	_extra_stat_popups.clear()
+	_upgrades_row2_hbox = null
 
 	var player_count: int = RunData.get_real_player_count() if RunData.has_method("get_real_player_count") else RunData.get_player_count()
+	var row1_count: int = int(ceil(float(player_count) / 2.0)) if player_count >= TWO_ROW_MIN_PLAYERS else player_count
+	if player_count >= TWO_ROW_MIN_PLAYERS and c4 != null and c4.get_parent() != null and c4.get_parent().get_parent() != null:
+		var row1_hbox = c4.get_parent()
+		var content_node = row1_hbox.get_parent()
+		_upgrades_row2_hbox = HBoxContainer.new()
+		_upgrades_row2_hbox.name = "HBoxContainerRow2"
+		_upgrades_row2_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content_node.add_child(_upgrades_row2_hbox)
+		content_node.move_child(_upgrades_row2_hbox, row1_hbox.get_index() + 1)
+
 	for i in range(5, min(CAPACITY, player_count) + 1):
 		if c4 != null:
 			var c_clone = mp.clone_indexed_control(self, c4, "UpgradesUIPlayerContainer", i, true)
 			if c_clone != null:
+				if _upgrades_row2_hbox != null and i > row1_count:
+					c_clone.get_parent().remove_child(c_clone)
+					_upgrades_row2_hbox.add_child(c_clone)
+					c_clone.owner = self
+					c_clone.unique_name_in_owner = true
 				c_clone.visible = false
 				_extra_player_containers.push_back(c_clone)
 		if sp4 != null:
@@ -54,7 +71,13 @@ func _enter_tree() -> void:
 			if sp_clone != null:
 				_extra_stat_popups.push_back(sp_clone)
 		if fe4 != null:
-			mp.clone_focus_emulator(self, fe4, i)
+			var fe_clone = mp.clone_focus_emulator(self, fe4, i)
+			if fe_clone != null and _upgrades_row2_hbox != null and i > row1_count and "focus_base_data" in fe_clone and fe_clone.focus_base_data != null:
+				for base_res in fe_clone.focus_base_data:
+					if base_res != null and "path" in base_res:
+						var p_str := str(base_res.path)
+						if "HBoxContainer2" in p_str:
+							base_res.path = NodePath(p_str.replace("HBoxContainer2", "HBoxContainerRow2"))
 
 	if RunData.is_coop_run == is_coop_ui:
 		RunData._clamp_player_count_to_4 = true
@@ -136,9 +159,8 @@ func _setup_extra_weapons_inventory(player_index: int) -> void:
 
 func get_active_batch_players() -> Array:
 	var player_count: int = RunData.get_player_count()
-	var batch_end: int = int(min(player_count, _upgrades_batch_start + 8)) if player_count > 8 else player_count
 	var ret := []
-	for i in range(_upgrades_batch_start, batch_end):
+	for i in range(player_count):
 		if i < _player_is_choosing.size() and bool(_player_is_choosing[i]):
 			ret.push_back(i)
 	return ret
@@ -177,7 +199,6 @@ func _on_coop_upgrades_visibility_changed() -> void:
 		return
 	if not RunData.is_coop_run:
 		return
-	_upgrades_batch_start = 0
 	_last_choosing_sig = ""
 	call_deferred("_refresh_coop_upgrades_batch_and_layout")
 
@@ -185,10 +206,7 @@ func _on_coop_upgrades_visibility_changed() -> void:
 func _refresh_coop_upgrades_batch_and_layout() -> void:
 	if not visible or not RunData.is_coop_run:
 		return
-	var player_count: int = RunData.get_player_count()
-	if player_count > 8:
-		_advance_upgrades_batch_to_active(player_count)
-	_apply_coop_upgrades_layout(player_count)
+	_apply_coop_upgrades_layout(RunData.get_player_count())
 
 
 func _process(_delta: float) -> void:
@@ -199,26 +217,11 @@ func _process(_delta: float) -> void:
 	for i in range(player_count):
 		sig += "1" if (i < _player_is_choosing.size() and bool(_player_is_choosing[i])) else "0"
 
-	if player_count > 8:
-		var batch_end: int = int(min(player_count, _upgrades_batch_start + 8))
-		var any_choosing_in_batch := false
-		for i in range(_upgrades_batch_start, batch_end):
-			if i < _player_is_choosing.size() and _player_is_choosing[i]:
-				any_choosing_in_batch = true
-				break
-		if not any_choosing_in_batch and batch_end < player_count:
-			_upgrades_batch_start += 8
-			_advance_upgrades_batch_to_active(player_count)
-			_apply_coop_upgrades_layout(player_count)
-			_last_choosing_sig = sig
-			return
-
 	if sig != _last_choosing_sig:
 		_last_choosing_sig = sig
 		var mp = _get_mp_service()
 		if mp != null:
-			if player_count <= 8:
-				mp.set_focus_emulators_active_set(self, get_active_batch_players())
+			mp.set_focus_emulators_active_set(self, get_active_batch_players())
 			mp.ensure_controlled_player_in_eligible()
 
 	var active_now := get_active_batch_players()
@@ -242,16 +245,6 @@ func _process(_delta: float) -> void:
 						mp2.ensure_controlled_player_in_eligible()
 
 
-func _advance_upgrades_batch_to_active(player_count: int) -> void:
-	while _upgrades_batch_start < player_count:
-		var batch_end: int = int(min(player_count, _upgrades_batch_start + 8))
-		for i in range(_upgrades_batch_start, batch_end):
-			if i < _player_is_choosing.size() and _player_is_choosing[i]:
-				return
-		_upgrades_batch_start += 8
-	_upgrades_batch_start = 0
-
-
 func _apply_coop_upgrades_layout(player_count: int) -> void:
 	if _player_container1 == null:
 		return
@@ -259,22 +252,16 @@ func _apply_coop_upgrades_layout(player_count: int) -> void:
 	if not (hbox is Control):
 		return
 
-	var batch_end: int = int(min(player_count, _upgrades_batch_start + 8)) if player_count > 8 else player_count
 	var active_indices := get_active_batch_players()
 	var mp = _get_mp_service()
 	if mp != null:
 		mp.set_focus_emulators_active_set(self, active_indices)
 
-	var visible_count := 0
 	for i in range(player_count):
 		var c_node: Control = _get_player_container(i)
 		if c_node != null:
-			var active: bool = active_indices.has(i)
-			if player_count > 8:
-				c_node.visible = active
-			if c_node.visible:
-				visible_count += 1
-			if active:
+			c_node.visible = true
+			if active_indices.has(i):
 				var fe = Utils.get_focus_emulator(i, self)
 				var fc = fe.focused_control if (fe != null and "focused_control" in fe) else Utils.get_player_focused_control(self, i)
 				if fc == null or not is_instance_valid(fc) or not fc.is_visible_in_tree():
@@ -287,9 +274,6 @@ func _apply_coop_upgrades_layout(player_count: int) -> void:
 							Utils.focus_player_control(btn, i)
 						if fe != null and ("focused_control" in fe) and fe.focused_control == null:
 							fe.focused_control = btn
-	if player_count <= 8:
-		visible_count = player_count
-	visible_count = int(max(1, visible_count))
 
 	_fit_upgrades_hbox()
 	call_deferred("_fit_upgrades_hbox")
@@ -299,23 +283,7 @@ func _apply_coop_upgrades_layout(player_count: int) -> void:
 		mp.call_deferred("ensure_controlled_player_in_eligible")
 
 
-func _fit_upgrades_hbox() -> void:
-	if _player_container1 == null or not is_instance_valid(_player_container1):
-		return
-	var hbox = _player_container1.get_parent()
-	if not (hbox is Control):
-		return
-	var player_count: int = RunData.get_player_count()
-	var visible_count := 0
-	for i in range(player_count):
-		var c = _get_player_container(i)
-		if c != null and c.visible:
-			visible_count += 1
-	visible_count = int(max(1, visible_count))
-	var sep: int = 6 if visible_count > 4 else 16
-	if hbox is HBoxContainer:
-		hbox.add_constant_override("separation", sep)
-		hbox.alignment = BoxContainer.ALIGN_CENTER
+func _measure_upgrades_row_width(hbox: Node, sep: int) -> float:
 	var content_w := 0.0
 	var vis_n := 0
 	for ch in hbox.get_children():
@@ -324,8 +292,56 @@ func _fit_upgrades_hbox() -> void:
 			vis_n += 1
 	if vis_n > 1:
 		content_w += float(sep) * float(vis_n - 1)
-	var est_w: float = float(visible_count) * 536.0 + float(max(0, visible_count - 1)) * float(sep)
-	var used_w: float = max(max(hbox.get_combined_minimum_size().x, content_w), est_w if visible_count > 4 else 0.0)
+	var est_w: float = float(vis_n) * 536.0 + float(max(0, vis_n - 1)) * float(sep)
+	return max(max(hbox.get_combined_minimum_size().x, content_w), est_w if vis_n > 4 else 0.0)
+
+
+func _fit_upgrades_hbox() -> void:
+	if _player_container1 == null or not is_instance_valid(_player_container1):
+		return
+	var hbox = _player_container1.get_parent()
+	if not (hbox is Control):
+		return
+	var player_count: int = RunData.get_player_count()
+	var sep := 16
+
+	if _upgrades_row2_hbox != null and is_instance_valid(_upgrades_row2_hbox) and player_count >= TWO_ROW_MIN_PLAYERS:
+		sep = 8
+		if hbox is HBoxContainer:
+			hbox.add_constant_override("separation", sep)
+			hbox.alignment = BoxContainer.ALIGN_CENTER
+		_upgrades_row2_hbox.add_constant_override("separation", sep)
+		_upgrades_row2_hbox.alignment = BoxContainer.ALIGN_CENTER
+
+		var w1: float = _measure_upgrades_row_width(hbox, sep)
+		var w2: float = _measure_upgrades_row_width(_upgrades_row2_hbox, sep)
+		var max_w: float = max(w1, w2)
+		var row_h := 1080.0
+		var row_sep := 120.0
+		var total_h: float = row_h * 2.0 + row_sep
+		var scale_xy: float = clamp(min(1880.0 / max(1.0, max_w), 1040.0 / total_h), 0.30, 1.0)
+		var top_y: float = (1080.0 - total_h * scale_xy) * 0.5
+
+		hbox.rect_scale = Vector2(scale_xy, scale_xy)
+		hbox.rect_size = Vector2(w1, row_h)
+		hbox.rect_position = Vector2((1920.0 - w1 * scale_xy) * 0.5, top_y)
+
+		_upgrades_row2_hbox.rect_scale = Vector2(scale_xy, scale_xy)
+		_upgrades_row2_hbox.rect_size = Vector2(w2, row_h)
+		_upgrades_row2_hbox.rect_position = Vector2((1920.0 - w2 * scale_xy) * 0.5, top_y + (row_h + row_sep) * scale_xy)
+		return
+
+	var visible_count := 0
+	for i in range(player_count):
+		var c = _get_player_container(i)
+		if c != null and c.visible:
+			visible_count += 1
+	visible_count = int(max(1, visible_count))
+	sep = 6 if visible_count > 4 else 16
+	if hbox is HBoxContainer:
+		hbox.add_constant_override("separation", sep)
+		hbox.alignment = BoxContainer.ALIGN_CENTER
+	var used_w: float = _measure_upgrades_row_width(hbox, sep)
 	var scale_x: float = clamp(1880.0 / max(1.0, used_w), 0.30, 1.0)
 	var logical_w: float = used_w
 	hbox.rect_scale = Vector2(scale_x, scale_x)
