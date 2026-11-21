@@ -36,6 +36,7 @@ const EXTENSIONS = [
 	"gpe_spawner_ext.gd",
 	"bullets_generator_ext.gd",
 	"generation_zone_manager_ext.gd",
+	"sprite_destructible_ext.gd",
 ]
 
 

@@ -6,6 +6,8 @@ extends Reference
 var mp: Node = null
 var target_players := 11
 var target_waves := 2
+var target_diff := -1
+var target_zone := -1
 var buy_lots := false
 var full_waves := false
 var regular_mode := false
@@ -14,6 +16,9 @@ var kill_all := false
 var well_rounded_only := false
 var pref_only := false
 var eng_test := false
+var explorer_test := false
+var events_test := false
+var endscreen_test := false
 var invuln_p0 := false
 var invuln_all := false
 var active := false
@@ -28,6 +33,7 @@ var _wave_logged := false
 var _end_wave_logged := false
 var _last_scene := ""
 var _killed_once := false
+var _events_spawned_wave := -1
 var _move_tick := 0
 var _last_dead := 0
 var _dumped_arrays := false
@@ -48,6 +54,10 @@ func setup(mp_node: Node) -> void:
 	for pt in parts:
 		if pt.begins_with("waves="):
 			target_waves = max(1, int(pt.substr(6)))
+		elif pt.begins_with("diff="):
+			target_diff = clamp(int(pt.substr(5)), 0, 5)
+		elif pt.begins_with("zone="):
+			target_zone = clamp(int(pt.substr(5)), 0, 2)
 	buy_lots = parts.has("buy")
 	full_waves = parts.has("full")
 	regular_mode = parts.has("regular")
@@ -59,11 +69,16 @@ func setup(mp_node: Node) -> void:
 	well_rounded_only = parts.has("wr")
 	pref_only = parts.has("pref")
 	eng_test = parts.has("eng")
+	explorer_test = parts.has("explorer")
+	events_test = parts.has("events")
+	endscreen_test = parts.has("endscreen")
 	invuln_p0 = parts.has("invuln")
 	invuln_all = parts.has("invulnall")
 	active = true
 	AudioServer.set_bus_mute(0, true)
-	ModLoaderLog.info("CRASH_TEST [N=%d kill=%s]: Enabled" % [target_players, str(kill_some)], mp.MOD_ID)
+	ModLoaderLog.info("CRASH_TEST [N=%d diff=%d zone=%d kill=%s explorer=%s events=%s]: Enabled" % [
+		target_players, target_diff, target_zone, str(kill_some or kill_all), str(explorer_test), str(events_test)
+	], mp.MOD_ID)
 
 
 func _send_action(action_name: String, pressed: bool) -> void:
@@ -165,9 +180,18 @@ func step(delta: float) -> void:
 			if not mp.add_virtual_player():
 				break
 		mp._sync_controlled_player_devices()
+		if target_zone >= 0 and sc.has_method("_setup_zone"):
+			sc._setup_zone(target_zone)
+			ModLoaderLog.info("CRASH_TEST [N=%d]: Selected zone=%d (%s)" % [target_players, target_zone, str(RunData.current_zone)], mp.MOD_ID)
 		if "displayed_elements" in sc and sc.displayed_elements.size() > 0 and sc.displayed_elements[0].size() > 0 and sc.has_method("_set_selected_element"):
 			var els: Array = sc.displayed_elements[0]
 			var preferred_ids := ["character_glutton", "character_masochist", "character_poacher", "character_wildling", "character_baby"]
+			if explorer_test:
+				preferred_ids = [
+					"character_explorer", "character_streamer", "character_romantic", "character_sick",
+					"character_bull", "character_engineer", "character_old", "character_builder",
+					"character_glutton", "character_masochist", "character_wildling", "character_poacher"
+				]
 			var pref_els := []
 			for pid in preferred_ids:
 				for el in els:
@@ -189,8 +213,8 @@ func step(delta: float) -> void:
 						if "my_id" in el and el.my_id == "character_engineer":
 							chosen = el
 							break
-				elif pref_only:
-					chosen = pref_els[pi % pref_els.size()]
+				elif pref_only or explorer_test:
+					chosen = pref_els[pi % pref_els.size()] if not pref_els.empty() else els[pi % els.size()]
 				else:
 					chosen = pref_els[pi % pref_els.size()] if (pi < pref_els.size()) else els[(pi * 3) % els.size()]
 				if "_player_characters" in sc and pi < sc._player_characters.size():
@@ -232,6 +256,15 @@ func step(delta: float) -> void:
 			_phase = "diff_sel"
 			_wait_frames = 6
 			return
+		if target_diff >= 0 and "_inventory1" in sc and sc._inventory1 != null and sc._inventory1.get_child_count() > 0:
+			var idx: int = int(clamp(target_diff, 0, sc._inventory1.get_child_count() - 1))
+			var inv_el = sc._inventory1.get_child(idx)
+			if inv_el != null and sc.has_method("_on_element_pressed"):
+				var diff_id: String = str(inv_el.item.my_id) if ("item" in inv_el and inv_el.item != null and "my_id" in inv_el.item) else str(idx)
+				ModLoaderLog.info("CRASH_TEST [N=%d]: Selecting Danger %d (%s)" % [target_players, idx, diff_id], mp.MOD_ID)
+				sc._on_element_pressed(inv_el, 0)
+				_wait_frames = 10
+				return
 		_set_controlled_player(0)
 		_tap_action("ui_accept", 7)
 		_tap_action("ui_accept", -1)
@@ -329,9 +362,46 @@ func step(delta: float) -> void:
 				var k_cnt: int = sc._players.size() if kill_all else int(min(2, sc._players.size()))
 				for ki in range(k_cnt):
 					var pl = sc._players[sc._players.size() - 1 - ki]
-					if is_instance_valid(pl) and pl.has_method("take_damage"):
-						ModLoaderLog.info("CRASH_TEST [N=%d]: Damaging player idx=%d" % [target_players, pl.player_index], mp.MOD_ID)
-						pl.take_damage(9999)
+					if is_instance_valid(pl) and not pl.dead:
+						ModLoaderLog.info("CRASH_TEST [N=%d]: Killing player idx=%d" % [target_players, pl.player_index], mp.MOD_ID)
+						if pl.has_method("die"):
+							pl.die()
+						elif pl.has_method("take_damage"):
+							pl.take_damage(9999)
+
+			# Spawn map events (Holes, Bullet Hell, Fog of War) and crate drops if events_test is enabled
+			if events_test and _events_spawned_wave != _wave_num and _wave_combat_time > 1.5:
+				_events_spawned_wave = _wave_num
+				var gpe_cnt := 0
+				var min_hx := 99999.0
+				var max_hx := -99999.0
+				var min_hy := 99999.0
+				var max_hy := -99999.0
+				if "_gpe_spawner" in sc and sc._gpe_spawner != null and sc._gpe_spawner.has_method("spawn_holes_full_scene"):
+					sc._gpe_spawner.spawn_holes_full_scene()
+					if "_gpe_container" in sc._gpe_spawner and sc._gpe_spawner._gpe_container != null:
+						for gch in sc._gpe_spawner._gpe_container.get_children():
+							if gch.get_child_count() > 0 and not (gch is Area2D):
+								for sub in gch.get_children():
+									if sub is Node2D:
+										gpe_cnt += 1
+										min_hx = min(min_hx, sub.global_position.x)
+										max_hx = max(max_hx, sub.global_position.x)
+										min_hy = min(min_hy, sub.global_position.y)
+										max_hy = max(max_hy, sub.global_position.y)
+							elif gch is Node2D:
+								gpe_cnt += 1
+								min_hx = min(min_hx, gch.global_position.x)
+								max_hx = max(max_hx, gch.global_position.x)
+								min_hy = min(min_hy, gch.global_position.y)
+								max_hy = max(max_hy, gch.global_position.y)
+				if "_bullets_generator" in sc and sc._bullets_generator != null and sc._bullets_generator.has_method("generate_bullet_hell"):
+					sc._bullets_generator.generate_bullet_hell(sc._wave_timer.time_left if "_wave_timer" in sc and sc._wave_timer != null else 15.0)
+				if "_fog_of_war" in sc and sc._fog_of_war != null and sc._fog_of_war.has_method("activate"):
+					sc._fog_of_war.activate(true)
+				ModLoaderLog.info("CRASH_TEST [N=%d]: Triggered Map Events on wave %d (holes=%d bounds=[%.0f..%.0f, %.0f..%.0f] max_pos=%s)" % [
+					target_players, _wave_num, gpe_cnt, min_hx, max_hx, min_hy, max_hy, str(ZoneService.current_zone_max_position)
+				], mp.MOD_ID)
 
 			# Spawn a crate consumable mid-wave if possible so ItemBoxUI / chest path is exercised
 			if not _wave_logged and _wave_combat_time > 4.0:
@@ -375,6 +445,11 @@ func step(delta: float) -> void:
 					ModLoaderLog.info("CRASH_TEST [N=%d]: post_clean ew=%.2f upg_v=%s paused=%s vis_ui=%s" % [target_players, ew_t, str(upg_v), str(tree.paused), str(vis_ui)], mp.MOD_ID)
 					var retry_node = ui_node.get_node_or_null("RetryWave") if ui_node != null else null
 					if retry_node != null and retry_node.visible:
+						if endscreen_test and retry_node.has_method("_on_CancelButton_pressed"):
+							ModLoaderLog.info("CRASH_TEST [N=%d]: RetryWave visible -> clicking CancelButton to enter CoopEndRun..." % target_players, mp.MOD_ID)
+							retry_node._on_CancelButton_pressed()
+							_wait_frames = 10
+							return
 						_done("bots_wiped_wave_%d" % _wave_num if regular_mode else "all_players_died_cleanly_retry_wave")
 						return
 					if _post_clean_time > 15.0 and ew_t <= 0.0 and not upg_v:
@@ -553,8 +628,24 @@ func step(delta: float) -> void:
 
 	# 7. CoopEndRun / EndRun (win at wave 20 or everyone died)
 	if "EndRun" in sname:
-		ModLoaderLog.info("CRASH_TEST [N=%d]: Reached %s at wave %d" % [target_players, sname, _wave_num], mp.MOD_ID)
-		_done("won_%d_waves" % _wave_num if _wave_num >= target_waves else "end_run")
+		if _phase != "end_run_wait":
+			_phase = "end_run_wait"
+			_wait_frames = 8
+			return
+		var mc: Control = sc._margin_container if "_margin_container" in sc else null
+		var row2: Control = sc._end_row2_hbox if "_end_row2_hbox" in sc else null
+		var r_mc: Rect2 = mc.get_global_rect() if mc != null else Rect2()
+		var r_row2: Rect2 = row2.get_global_rect() if row2 != null else Rect2()
+		var mc_end_y: float = r_mc.position.y + r_mc.size.y * (mc.rect_scale.y if mc != null else 1.0)
+		var row2_end_y: float = r_row2.position.y + r_row2.size.y * (mc.rect_scale.y if mc != null else 1.0)
+		ModLoaderLog.info("CRASH_TEST [N=%d]: Reached %s at wave %d (mc_pos=%s mc_size=%s mc_scale=%s mc_bottom=%.1f row2_bottom=%.1f)" % [
+			target_players, sname, _wave_num,
+			str(mc.rect_position if mc != null else Vector2.ZERO),
+			str(mc.rect_size if mc != null else Vector2.ZERO),
+			str(mc.rect_scale if mc != null else Vector2.ONE),
+			mc_end_y, row2_end_y
+		], mp.MOD_ID)
+		_done("won_%d_waves" % _wave_num if _wave_num >= target_waves else "end_run_verified")
 
 
 func _collect_buy_buttons(node: Node, out: Array) -> void:

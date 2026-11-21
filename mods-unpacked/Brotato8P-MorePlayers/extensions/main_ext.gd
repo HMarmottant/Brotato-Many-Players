@@ -145,9 +145,13 @@ func _clone_hud_and_world_ui_nodes(cap: int) -> void:
 
 
 func _on_EntitySpawner_players_spawned(players: Array) -> void:
-	_ensure_main_arrays(max(CAPACITY, players.size()))
-	_clone_hud_and_world_ui_nodes(max(CAPACITY, players.size()))
+	var cap: int = int(max(CAPACITY, players.size()))
+	_ensure_main_arrays(cap)
+	_clone_hud_and_world_ui_nodes(cap)
 	._on_EntitySpawner_players_spawned(players)
+	if "_floating_text_manager" in self and _floating_text_manager != null and "players_add_stats_count" in _floating_text_manager:
+		while _floating_text_manager.players_add_stats_count.size() < cap:
+			_floating_text_manager.players_add_stats_count.push_back(0)
 	if players.size() > 4:
 		call_deferred("_arrange_multiplayer_hud", players.size())
 
