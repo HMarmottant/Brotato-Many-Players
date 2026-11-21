@@ -5,6 +5,10 @@ extends Reference
 
 var mp: Node = null
 var target_players := 11
+var target_waves := 2
+var buy_lots := false
+var full_waves := false
+var regular_mode := false
 var kill_some := false
 var kill_all := false
 var well_rounded_only := false
@@ -29,6 +33,9 @@ var _last_dead := 0
 var _dumped_arrays := false
 var _shop_focus_pi := -1
 var _shop_accept_phase := 0
+var _shop_bought_wave := -1
+var _shop_buy_phase := 0
+var _post_clean_time := 0.0
 
 
 func setup(mp_node: Node) -> void:
@@ -38,6 +45,15 @@ func setup(mp_node: Node) -> void:
 		return
 	var parts := env.split(":")
 	target_players = max(2, int(parts[0]))
+	for pt in parts:
+		if pt.begins_with("waves="):
+			target_waves = max(1, int(pt.substr(6)))
+	buy_lots = parts.has("buy")
+	full_waves = parts.has("full")
+	regular_mode = parts.has("regular")
+	if regular_mode:
+		full_waves = true
+		buy_lots = true
 	kill_some = parts.has("kill")
 	kill_all = parts.has("killall")
 	well_rounded_only = parts.has("wr")
@@ -111,7 +127,8 @@ func step(delta: float) -> void:
 	_elapsed += delta
 	if _phase == "combat":
 		_wave_combat_time += delta
-	if _elapsed > 140.0:
+	var max_elapsed: float = max(140.0, float(target_waves) * (80.0 if full_waves else 25.0))
+	if _elapsed > max_elapsed:
 		_done("timeout_no_crash")
 		return
 	if _wait_frames > 0:
@@ -190,6 +207,10 @@ func step(delta: float) -> void:
 
 	# 3. WeaponSelection -> select first available weapon for all players
 	if _phase == "weapon_sel" and sname == "WeaponSelection":
+		if sc.has_method("_auto_select_remaining_players"):
+			sc._auto_select_remaining_players()
+			_wait_frames = 6
+			return
 		var batch: Array = sc.get_active_batch_players() if sc.has_method("get_active_batch_players") else []
 		if batch.empty():
 			for i in range(target_players):
@@ -226,6 +247,7 @@ func step(delta: float) -> void:
 			_wave_combat_time = 0.0
 			_wave_logged = false
 			_end_wave_logged = false
+			_post_clean_time = 0.0
 			_last_dead = 0
 			var char_ids := []
 			for i in range(RunData.players_data.size()):
@@ -235,9 +257,21 @@ func step(delta: float) -> void:
 					cid = str(pd.current_character.my_id)
 				char_ids.append(cid)
 			ModLoaderLog.info("CRASH_TEST [N=%d]: Wave %d started (players=%d, chars=%s)" % [target_players, _wave_num, sc._players.size() if "_players" in sc else -1, str(char_ids)], mp.MOD_ID)
-			# Ensure XP + level-ups happen at wave 1 end
-			for i in range(target_players):
-				RunData.add_xp(120, i)
+			if regular_mode and Utils.has_method("get_stat"):
+				var stat_parts := []
+				for si in range(target_players):
+					var shp := int(Utils.get_stat(Keys.stat_max_hp_hash, si))
+					var sarm := int(Utils.get_stat(Keys.stat_armor_hash, si))
+					var sdod := int(Utils.get_stat(Keys.stat_dodge_hash, si))
+					var sreg := int(Utils.get_stat(Keys.stat_hp_regeneration_hash, si))
+					var sspd := int(Utils.get_stat(Keys.stat_speed_hash, si))
+					var swep := RunData.get_player_weapons(si).size()
+					stat_parts.append("p%d(hp=%d,arm=%d,dod=%d,reg=%d,spd=%d,w=%d)" % [si, shp, sarm, sdod, sreg, sspd, swep])
+				ModLoaderLog.info("CRASH_TEST [N=%d]: Wave %d stats: %s" % [target_players, _wave_num, PoolStringArray(stat_parts).join(" ")], mp.MOD_ID)
+			# Ensure XP + level-ups happen at wave 1 end (skip in regular_mode)
+			if not regular_mode:
+				for i in range(target_players):
+					RunData.add_xp(120, i)
 			if "_wave_timer" in sc and sc._wave_timer != null:
 				ModLoaderLog.info("CRASH_TEST [N=%d]: wave_timer conns=%s" % [target_players, str(sc._wave_timer.get_signal_connection_list("timeout"))], mp.MOD_ID)
 			if "_end_wave_timer" in sc and sc._end_wave_timer != null:
@@ -275,18 +309,19 @@ func step(delta: float) -> void:
 						sc._entity_spawner.enemies.size() if ("_entity_spawner" in sc and sc._entity_spawner != null and "enemies" in sc._entity_spawner) else -1,
 						dead_now
 					], mp.MOD_ID)
-					if tl_now <= 0.0 and _wave_combat_time > 25.0:
+					if tl_now <= 0.0 and _wave_combat_time > 70.0 and (not ("_cleaning_up" in sc) or not bool(sc._cleaning_up)):
 						ModLoaderLog.error("CRASH_TEST_RESULT [N=%d] FAIL (wave_stuck_at_0, elapsed=%.1fs)" % [target_players, _elapsed], mp.MOD_ID)
 						finished = true
 						active = false
 						tree.quit()
 						return
-			if _move_tick % 30 == 0:
-				_tap_action("ui_right", -1)
-			elif _move_tick % 30 == 15:
-				_tap_action("ui_left", -1)
-			if _move_tick % 90 == 0 and target_players > 1:
-				_tap_key(KEY_TAB)
+			if not regular_mode:
+				if _move_tick % 30 == 0:
+					_tap_action("ui_right", -1)
+				elif _move_tick % 30 == 15:
+					_tap_action("ui_left", -1)
+				if _move_tick % 90 == 0 and target_players > 1:
+					_tap_key(KEY_TAB)
 
 			# Optionally kill 2 or all players in Wave 1
 			if (kill_some or kill_all) and not _killed_once and _wave_combat_time > 3.0 and "_players" in sc:
@@ -301,7 +336,7 @@ func step(delta: float) -> void:
 			# Spawn a crate consumable mid-wave if possible so ItemBoxUI / chest path is exercised
 			if not _wave_logged and _wave_combat_time > 4.0:
 				_wave_logged = true
-				if "_players" in sc and sc._players.size() > 0:
+				if not regular_mode and "_players" in sc and sc._players.size() > 0:
 					for p in sc._players:
 						if is_instance_valid(p):
 							RunData.add_gold(15, p.player_index)
@@ -309,14 +344,24 @@ func step(delta: float) -> void:
 					target_players, _wave_num, sc._wave_timer.time_left if ("_wave_timer" in sc and sc._wave_timer != null) else -1.0
 				], mp.MOD_ID)
 
-			# Let Wave 1 run naturally for full 20s; shorten Wave 2+ after 8s of real combat
-			if _wave_num >= 2 and _wave_combat_time > 8.0 and (not ("_cleaning_up" in sc) or not bool(sc._cleaning_up)) and "_wave_timer" in sc and sc._wave_timer != null and sc._wave_timer.time_left > 1.0:
+			# Let Wave 1 run naturally; shorten Wave 2+ unless full_waves is set
+			if not full_waves and _wave_num >= 2 and _wave_combat_time > 8.0 and (not ("_cleaning_up" in sc) or not bool(sc._cleaning_up)) and "_wave_timer" in sc and sc._wave_timer != null and sc._wave_timer.time_left > 1.0:
 				sc._wave_timer.start(0.5)
 
 			if "_cleaning_up" in sc and bool(sc._cleaning_up):
+				_post_clean_time += delta
 				if not _end_wave_logged:
 					_end_wave_logged = true
-					ModLoaderLog.info("CRASH_TEST [N=%d]: Wave %d _cleaning_up=true" % [target_players, _wave_num], mp.MOD_ID)
+					var alive_c := 0
+					var dead_c := 0
+					if "_players" in sc:
+						for p in sc._players:
+							if is_instance_valid(p) and "dead" in p:
+								if p.dead:
+									dead_c += 1
+								else:
+									alive_c += 1
+					ModLoaderLog.info("CRASH_TEST [N=%d]: Wave %d ended (alive=%d/%d dead=%d)" % [target_players, _wave_num, alive_c, target_players, dead_c], mp.MOD_ID)
 				elif _move_tick % 60 == 0:
 					var ew_t: float = sc._end_wave_timer.time_left if ("_end_wave_timer" in sc and sc._end_wave_timer != null) else -1.0
 					var upg_chk = sc._coop_upgrades_ui if "_coop_upgrades_ui" in sc else null
@@ -330,9 +375,9 @@ func step(delta: float) -> void:
 					ModLoaderLog.info("CRASH_TEST [N=%d]: post_clean ew=%.2f upg_v=%s paused=%s vis_ui=%s" % [target_players, ew_t, str(upg_v), str(tree.paused), str(vis_ui)], mp.MOD_ID)
 					var retry_node = ui_node.get_node_or_null("RetryWave") if ui_node != null else null
 					if retry_node != null and retry_node.visible:
-						_done("all_players_died_cleanly_retry_wave")
+						_done("bots_wiped_wave_%d" % _wave_num if regular_mode else "all_players_died_cleanly_retry_wave")
 						return
-					if _wave_combat_time > 26.0 and ew_t <= 0.0 and not upg_v:
+					if _post_clean_time > 15.0 and ew_t <= 0.0 and not upg_v:
 						ModLoaderLog.error("CRASH_TEST_RESULT [N=%d] FAIL (stalled_post_clean, elapsed=%.1fs)" % [target_players, _elapsed], mp.MOD_ID)
 						finished = true
 						active = false
@@ -347,16 +392,24 @@ func step(delta: float) -> void:
 					for i in range(target_players):
 						batch_u.push_back(i)
 				ModLoaderLog.info("CRASH_TEST [N=%d]: UpgradesUI visible batch=%s" % [target_players, str(batch_u)], mp.MOD_ID)
+				var smart_u := 0
+				var fall_u := 0
 				for pi in batch_u:
 					if "_player_is_choosing" in upg and pi < upg._player_is_choosing.size() and not bool(upg._player_is_choosing[pi]):
 						continue
 					var c = upg._get_player_container(pi) if upg.has_method("_get_player_container") else null
 					if c != null:
-						var btn := _find_visible_button(c, ["ChooseButton", "TakeButton", "DiscardButton"])
-						if btn == null:
-							btn = _find_visible_button(c, [])
+						var btn: BaseButton = mp._bot_brain.pick_best_upgrade_button(c, pi) if ("_bot_brain" in mp and mp._bot_brain != null) else null
+						if btn != null:
+							smart_u += 1
+						else:
+							fall_u += 1
+							btn = _find_visible_button(c, ["ChooseButton", "TakeButton", "DiscardButton"])
+							if btn == null:
+								btn = _find_visible_button(c, [])
 						if btn != null:
 							btn.emit_signal("pressed")
+				ModLoaderLog.info("CRASH_TEST [N=%d]: UpgradesUI picked smart=%d fallback=%d" % [target_players, smart_u, fall_u], mp.MOD_ID)
 				_wait_frames = 4
 				return
 
@@ -379,13 +432,92 @@ func step(delta: float) -> void:
 			ModLoaderLog.info("CRASH_TEST [N=%d]: Entered %s after Wave %d" % [target_players, sname, _wave_num], mp.MOD_ID)
 			_wait_frames = 10
 			return
-		if _wave_num >= 2:
-			_done("survived_2_waves")
+		if _wave_num >= target_waves:
+			_done("survived_%d_waves" % target_waves)
 			return
 		var batch_s: Array = sc.get_active_batch_players() if sc.has_method("get_active_batch_players") else []
 		if batch_s.empty():
 			for i in range(target_players):
 				batch_s.push_back(i)
+		if buy_lots and _shop_bought_wave != _wave_num:
+			if regular_mode and "_bot_brain" in mp and mp._bot_brain != null:
+				var bought_smart := 0
+				for pi in batch_s:
+					var c_sb = sc._get_coop_player_container(pi) if sc.has_method("_get_coop_player_container") else null
+					if c_sb == null:
+						continue
+					for _c in range(3):
+						if not mp._bot_brain.try_combine_weapons(sc, pi):
+							break
+					for _k in range(4):
+						var s_btn: BaseButton = mp._bot_brain.pick_best_shop_buy_button(c_sb, pi)
+						if s_btn == null:
+							break
+						s_btn.emit_signal("pressed")
+						bought_smart += 1
+						mp._bot_brain.try_combine_weapons(sc, pi)
+					var max_passes: int = 5 if _wave_num >= 10 else 4
+					if _shop_buy_phase < max_passes - 1 and c_sb.reroll_button != null and not c_sb.reroll_button.disabled:
+						var rr_price: int = sc._reroll_price[pi] if ("_reroll_price" in sc and pi < sc._reroll_price.size()) else 10
+						var cur_g: int = RunData.get_player_gold(pi)
+						var rr_ratio: float = 0.26 if _wave_num >= 10 else 0.20
+						if rr_price <= int(max(6, int(cur_g * rr_ratio))) and cur_g >= rr_price + 24:
+							c_sb.reroll_button.emit_signal("pressed")
+					elif _shop_buy_phase >= max_passes - 1:
+						mp._bot_brain.try_lock_best_shop_item(c_sb, pi)
+				_shop_buy_phase += 1
+				var target_passes: int = 5 if _wave_num >= 10 else 4
+				if _shop_buy_phase >= target_passes:
+					var tot_items_s := 0
+					var tot_weps_s := 0
+					for pi in range(target_players):
+						tot_items_s += RunData.get_player_items(pi).size()
+						tot_weps_s += RunData.get_player_weapons(pi).size()
+					ModLoaderLog.info("CRASH_TEST [N=%d]: CoopShop wave %d smart_buy last=%d tot_items=%d tot_weps=%d" % [target_players, _wave_num, bought_smart, tot_items_s, tot_weps_s], mp.MOD_ID)
+					_shop_bought_wave = _wave_num
+					_shop_buy_phase = 0
+				_wait_frames = 4
+				return
+			if _shop_buy_phase == 0:
+				var bought_p0 := 0
+				for pi in batch_s:
+					if not regular_mode:
+						RunData.add_gold(5000, pi)
+					var c_b = sc._get_coop_player_container(pi) if sc.has_method("_get_coop_player_container") else null
+					if c_b != null and "shop_items_container" in c_b and c_b.shop_items_container != null:
+						var b_btns := []
+						_collect_buy_buttons(c_b.shop_items_container, b_btns)
+						var cap_b: int = min(4, b_btns.size())
+						for bi in range(cap_b):
+							b_btns[bi].emit_signal("pressed")
+							bought_p0 += 1
+						if c_b.reroll_button != null and not c_b.reroll_button.disabled:
+							c_b.reroll_button.emit_signal("pressed")
+				ModLoaderLog.info("CRASH_TEST [N=%d]: CoopShop wave %d buy+reroll count=%d" % [target_players, _wave_num, bought_p0], mp.MOD_ID)
+				_shop_buy_phase = 1
+				_wait_frames = 4
+				return
+			else:
+				var bought_p1 := 0
+				for pi in batch_s:
+					var c_b2 = sc._get_coop_player_container(pi) if sc.has_method("_get_coop_player_container") else null
+					if c_b2 != null and "shop_items_container" in c_b2 and c_b2.shop_items_container != null:
+						var b_btns2 := []
+						_collect_buy_buttons(c_b2.shop_items_container, b_btns2)
+						var cap_b2: int = min(4, b_btns2.size())
+						for bi2 in range(cap_b2):
+							b_btns2[bi2].emit_signal("pressed")
+							bought_p1 += 1
+				var tot_items := 0
+				var tot_weps := 0
+				for pi in range(target_players):
+					tot_items += RunData.get_player_items(pi).size()
+					tot_weps += RunData.get_player_weapons(pi).size()
+				ModLoaderLog.info("CRASH_TEST [N=%d]: CoopShop wave %d post-reroll bought=%d tot_items=%d tot_weps=%d" % [target_players, _wave_num, bought_p1, tot_items, tot_weps], mp.MOD_ID)
+				_shop_bought_wave = _wave_num
+				_shop_buy_phase = 0
+				_wait_frames = 4
+				return
 		if _shop_focus_pi >= 0:
 			var f_pi := _shop_focus_pi
 			var dev: int = CoopService.get_remapped_player_device(f_pi)
@@ -406,7 +538,8 @@ func step(delta: float) -> void:
 		for pi in batch_s:
 			if "_player_pressed_go_button" in sc and pi < sc._player_pressed_go_button.size() and bool(sc._player_pressed_go_button[pi]):
 				continue
-			RunData.add_gold(500, pi)
+			if not regular_mode:
+				RunData.add_gold(500, pi)
 			var c = sc._get_coop_player_container(pi) if sc.has_method("_get_coop_player_container") else null
 			if c != null and c.go_button != null:
 				_set_controlled_player(pi)
@@ -418,7 +551,14 @@ func step(delta: float) -> void:
 		_wait_frames = 10
 		return
 
-	# 7. CoopEndRun / EndRun (if everyone died)
+	# 7. CoopEndRun / EndRun (win at wave 20 or everyone died)
 	if "EndRun" in sname:
-		ModLoaderLog.info("CRASH_TEST [N=%d]: Reached %s" % [target_players, sname], mp.MOD_ID)
-		_done("end_run")
+		ModLoaderLog.info("CRASH_TEST [N=%d]: Reached %s at wave %d" % [target_players, sname, _wave_num], mp.MOD_ID)
+		_done("won_%d_waves" % _wave_num if _wave_num >= target_waves else "end_run")
+
+
+func _collect_buy_buttons(node: Node, out: Array) -> void:
+	if node is BaseButton and node.is_visible_in_tree() and not node.disabled and node.name == "BuyButton":
+		out.push_back(node)
+	for child in node.get_children():
+		_collect_buy_buttons(child, out)

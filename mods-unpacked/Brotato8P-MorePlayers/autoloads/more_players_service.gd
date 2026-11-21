@@ -28,6 +28,7 @@ const PLAYER_COLORS = [
 var virtual_devices := []
 var controlled_virtual_player_index := -1
 var is_syncing_virtual_devices := false
+var _bot_menu_timer := 0.0
 var _hud_layer: CanvasLayer = null
 var _status_label: Label = null
 var _help_label: Label = null
@@ -52,10 +53,12 @@ var _hotkey_f5_down := false
 var _hotkey_f6_down := false
 var _parity_runner = null
 var _crash_runner = null
+var _bot_brain = null
 
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS
+	_bot_brain = load("res://mods-unpacked/Brotato8P-MorePlayers/autoloads/bot_brain.gd")
 	_create_overlay_label()
 	_log_connected_joypads()
 	Input.connect("joy_connection_changed", self, "_on_joy_connection_changed")
@@ -274,6 +277,8 @@ func _process(delta: float) -> void:
 		_parity_runner.step(delta)
 	if _crash_runner != null:
 		_crash_runner.step(delta)
+	if (_parity_runner == null or not _parity_runner.active) and (_crash_runner == null or not _crash_runner.active):
+		_step_auto_menu_bots(delta)
 
 
 func _run_autotest_step(delta: float) -> void:
@@ -1062,6 +1067,147 @@ func is_follow_p1_enabled() -> bool:
 	return true
 
 
+var _bot_shop_rerolls := {}
+var _bot_shop_steps := {}
+var _bot_shop_wave := -1
+
+
+func is_auto_menu_bots_enabled() -> bool:
+	var cfg = get_config()
+	if cfg != null and cfg.has_method("is_auto_menu_bots_enabled"):
+		return cfg.is_auto_menu_bots_enabled()
+	return true
+
+
+func _prune_stale_virtual_devices() -> void:
+	if virtual_devices.empty():
+		return
+	var active_f5_devs := {}
+	for i in range(1, CoopService.connected_players.size()):
+		active_f5_devs[int(CoopService.connected_players[i][0])] = true
+	for i in range(virtual_devices.size() - 1, -1, -1):
+		if not active_f5_devs.has(int(virtual_devices[i])):
+			virtual_devices.remove(i)
+
+
+func is_player_bot(player_index: int) -> bool:
+	if OS.get_environment("BROTATO_8P_BOT_ALL") == "1":
+		return true
+	_prune_stale_virtual_devices()
+	# Active P1 (index 0) and out-of-range indices are never bots
+	if player_index <= 0 or player_index >= CoopService.connected_players.size():
+		return false
+	# The currently selected/controlled player is never a bot while selected
+	var curr_selected: int = 0 if controlled_virtual_player_index < 0 else controlled_virtual_player_index
+	if player_index == curr_selected:
+		return false
+	# Check the player's true original device (unswapped): only devices added by F5 are bots
+	var orig_dev: int = int(CoopService.connected_players[player_index][0])
+	return virtual_devices.has(orig_dev)
+
+
+func _find_bot_button(node: Node, preferred: Array) -> BaseButton:
+	if node is BaseButton and node.is_visible_in_tree() and not node.disabled:
+		if preferred.empty() or preferred.has(node.name):
+			return node as BaseButton
+	for ch in node.get_children():
+		if ch is Control and not ch.visible:
+			continue
+		var found := _find_bot_button(ch, preferred)
+		if found != null:
+			return found
+	return null
+
+
+func _step_auto_menu_bots(delta: float) -> void:
+	if not is_auto_menu_bots_enabled() or not RunData.is_coop_run or virtual_devices.empty():
+		return
+	_bot_menu_timer += delta
+	if _bot_menu_timer < 0.22:
+		return
+	_bot_menu_timer = 0.0
+	var tree = get_tree()
+	if tree == null or tree.current_scene == null:
+		return
+	var sc = tree.current_scene
+	if sc.name == "Main" and "_coop_upgrades_ui" in sc and sc._coop_upgrades_ui != null and sc._coop_upgrades_ui.visible:
+		var upg = sc._coop_upgrades_ui
+		var p_count: int = RunData.get_player_count()
+		var batch_u: Array = upg.get_active_batch_players() if upg.has_method("get_active_batch_players") else []
+		if batch_u.empty():
+			for i in range(p_count):
+				batch_u.push_back(i)
+		for pi in batch_u:
+			if not is_player_bot(pi):
+				continue
+			if "_player_is_choosing" in upg and pi < upg._player_is_choosing.size() and not bool(upg._player_is_choosing[pi]):
+				continue
+			if upg.has_method("_get_player_container"):
+				var c = upg._get_player_container(pi)
+				if c != null:
+					var btn: BaseButton = _bot_brain.pick_best_upgrade_button(c, pi) if _bot_brain != null else null
+					if btn == null:
+						btn = _find_bot_button(c, ["ChooseButton", "TakeButton", "DiscardButton", "RecycleButton"])
+					if btn != null:
+						btn.emit_signal("pressed")
+	elif sc.name == "CoopShop" and sc.has_method("_get_coop_player_container") and "_player_pressed_go_button" in sc:
+		if _bot_shop_wave != RunData.current_wave:
+			_bot_shop_wave = RunData.current_wave
+			_bot_shop_rerolls.clear()
+			_bot_shop_steps.clear()
+		var p_count2: int = RunData.get_player_count()
+		var batch_s: Array = sc.get_active_batch_players() if sc.has_method("get_active_batch_players") else []
+		if batch_s.empty():
+			for i in range(p_count2):
+				batch_s.push_back(i)
+		for pi in batch_s:
+			if not is_player_bot(pi):
+				continue
+			if pi < sc._player_pressed_go_button.size() and bool(sc._player_pressed_go_button[pi]):
+				continue
+			var c_s = sc._get_coop_player_container(pi)
+			if c_s == null:
+				continue
+			var steps_used: int = int(_bot_shop_steps.get(pi, 0))
+			_bot_shop_steps[pi] = steps_used + 1
+			if steps_used < 10:
+				if _bot_brain != null and _bot_brain.try_combine_weapons(sc, pi):
+					continue
+				var buy_btn: BaseButton = _bot_brain.pick_best_shop_buy_button(c_s, pi) if _bot_brain != null else null
+				if buy_btn != null:
+					buy_btn.emit_signal("pressed")
+					continue
+				var r_used: int = int(_bot_shop_rerolls.get(pi, 0))
+				if r_used < 3 and c_s.reroll_button != null and not c_s.reroll_button.disabled:
+					var rr_price: int = sc._reroll_price[pi] if ("_reroll_price" in sc and pi < sc._reroll_price.size()) else 10
+					var cur_g: int = RunData.get_player_gold(pi)
+					if rr_price <= int(max(6, int(cur_g * 0.24))) and cur_g >= rr_price + 24:
+						_bot_shop_rerolls[pi] = r_used + 1
+						c_s.reroll_button.emit_signal("pressed")
+						continue
+			if _bot_brain != null:
+				_bot_brain.try_lock_best_shop_item(c_s, pi)
+			if c_s.go_button != null and not c_s.go_button.disabled:
+				Utils.focus_player_control(c_s.go_button, pi)
+				c_s.go_button.emit_signal("pressed")
+	elif (sc.name == "CharacterSelection" or sc.name == "WeaponSelection") and "_has_player_selected" in sc:
+		var p_count3: int = RunData.get_player_count()
+		if p_count3 <= 1:
+			return
+		var any_bot_pending := false
+		for pi in range(p_count3):
+			var has_sel: bool = (pi < sc._has_player_selected.size() and bool(sc._has_player_selected[pi]))
+			if not is_player_bot(pi):
+				# Wait until all active players and the currently selected player have finished selecting
+				if not has_sel:
+					return
+			else:
+				if not has_sel:
+					any_bot_pending = true
+		if any_bot_pending and sc.has_method("_auto_select_remaining_players"):
+			sc._auto_select_remaining_players()
+
+
 func ensure_array_size(arr: Array, target_size: int, default_val = null, clone_subarrays: bool = false, clone_subdicts: bool = false) -> void:
 	if arr == null:
 		return
@@ -1112,8 +1258,8 @@ func add_virtual_player() -> bool:
 		virtual_devices.push_back(dev)
 	CoopService._add_player(dev, CoopService.PlayerType.KEYBOARD_AND_MOUSE)
 	var new_p_idx = CoopService.connected_players.size() - 1
-	controlled_virtual_player_index = new_p_idx
-	show_toast("Added Player %d (Virtual/Shared). Controlling P%d (Tab: Cycle, F9: Ready All)" % [new_p_idx + 1, new_p_idx + 1])
+	var ctrl_p: int = 1 if controlled_virtual_player_index < 0 else (controlled_virtual_player_index + 1)
+	show_toast("Added Player %d (F5 Bot). Controlling P%d (Tab: Cycle, F9: Ready All)" % [new_p_idx + 1, ctrl_p])
 	return true
 
 

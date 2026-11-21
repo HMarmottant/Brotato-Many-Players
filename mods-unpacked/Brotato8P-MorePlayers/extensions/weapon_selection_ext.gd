@@ -199,23 +199,52 @@ func _input(event: InputEvent) -> void:
 		get_tree().set_input_as_handled()
 
 
+func _auto_select_remaining_players() -> void:
+	_auto_select_remaining_weapons()
+
+
 func _auto_select_remaining_weapons(limit_count: int = -1) -> void:
 	var p_count: int = RunData.get_player_count()
 	var end_idx: int = p_count if limit_count < 0 else int(min(p_count, limit_count))
 	var panels := _get_panels()
+	var default_pref := [
+		"weapon_slingshot", "weapon_smg", "weapon_stick", "weapon_spear",
+		"weapon_double_barrel_shotgun", "weapon_medical_gun", "weapon_shredder",
+		"weapon_revolver", "weapon_chopper", "weapon_lightning_shiv", "weapon_cacti_club"
+	]
 	for player_index in range(end_idx):
 		if _has_player_selected[player_index]:
 			continue
+		var ch = RunData.get_player_character(player_index)
+		var cid: String = str(ch.my_id) if (ch != null and "my_id" in ch) else ""
+		var preferred: Array = default_pref
+		if cid in ["character_engineer", "character_builder", "character_old", "character_explorer", "character_streamer"]:
+			preferred = ["weapon_wrench", "weapon_screwdriver"]
+		elif cid == "character_ghost":
+			preferred = ["weapon_ghost_flint", "weapon_ghost_axe", "weapon_ghost_scepter"]
+		elif cid in ["character_wildling", "character_baby", "character_brawler", "character_loud", "character_crazy"]:
+			preferred = ["weapon_stick", "weapon_spear", "weapon_slingshot", "weapon_chopper"]
+		elif cid == "character_masochist":
+			preferred = ["weapon_scissors", "weapon_medical_gun", "weapon_chopper", "weapon_stick"]
+		elif cid in ["character_ranger", "character_hunter", "character_soldier", "character_cyborg", "character_renegade", "character_poacher", "character_saver"]:
+			preferred = ["weapon_slingshot", "weapon_smg", "weapon_double_barrel_shotgun", "weapon_spear", "weapon_stick"]
 		var available_elements := []
+		var strong_elements := []
 		for el in displayed_elements[player_index]:
 			if not el.is_locked and _get_item_disabled_update(el) == null:
 				available_elements.push_back(el)
+				var wid: String = str(el.my_id) if "my_id" in el else ""
+				for pref in preferred:
+					if wid.begins_with(pref):
+						strong_elements.push_back(el)
+						break
 		if available_elements.empty():
 			_set_selected_element(player_index)
 			continue
+		var pool: Array = strong_elements if not strong_elements.empty() else available_elements
 		var required_picks: int = _get_required_pick_count(player_index)
 		while _player_weapons[player_index].size() < required_picks:
-			var picked = Utils.get_rand_element(available_elements)
+			var picked = Utils.get_rand_element(pool)
 			_player_weapons[player_index].push_back(picked)
 			_picked_elements[player_index].push_back(null)
 			if player_index < panels.size() and panels[player_index] != null:

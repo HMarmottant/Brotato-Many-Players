@@ -22,6 +22,7 @@ func _default_values() -> Dictionary:
 		"enemy_dmg_per_extra_player": 0.10,
 		"enable_extra_keyboard_players": true,
 		"follow_p1_for_virtual_players": true,
+		"bot_auto_select_menus": true,
 	}
 
 
@@ -93,7 +94,13 @@ func _register_options() -> void:
 			{
 				"type": "toggle",
 				"id": "follow_p1_for_virtual_players",
-				"label": "Virtual Players (F5) Auto-Follow Player 1 in Waves",
+				"label": "Virtual Players (F5) Basic Bot AI in Waves (Dodge, Loot & Follow)",
+				"default": true
+			},
+			{
+				"type": "toggle",
+				"id": "bot_auto_select_menus",
+				"label": "Virtual Players (F5) Auto-Select Level-Ups, Chest Items & Shop",
 				"default": true
 			}
 		]
@@ -167,3 +174,7 @@ func is_extra_keyboard_enabled() -> bool:
 
 func is_follow_p1_enabled() -> bool:
 	return bool(get_val("follow_p1_for_virtual_players"))
+
+
+func is_auto_menu_bots_enabled() -> bool:
+	return bool(get_val("bot_auto_select_menus"))
