@@ -74,8 +74,8 @@ func _enter_tree() -> void:
 	_ensure_main_arrays(cap)
 
 	var mp = _get_mp_service()
-	if mp != null and "controlled_virtual_player_index" in mp:
-		mp.controlled_virtual_player_index = -1
+	if mp != null:
+		mp.call_deferred("_sync_controlled_player_devices")
 
 	_clone_hud_and_world_ui_nodes(cap)
 

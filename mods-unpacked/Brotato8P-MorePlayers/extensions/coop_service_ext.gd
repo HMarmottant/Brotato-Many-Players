@@ -60,16 +60,19 @@ func get_player_color(player_index: int, value := 1.0) -> Color:
 func get_remapped_player_device(player_index: int) -> int:
 	if player_index < 0 or player_index >= connected_players.size():
 		return -1
-	var root = get_tree().get_root() if is_inside_tree() else null
+	var tree = get_tree() if is_inside_tree() else null
+	var root = tree.get_root() if tree != null else null
 	if root != null:
-		var mp = root.get_node_or_null("ModLoader/Brotato8P-MorePlayers/MPService")
-		if mp != null and "controlled_virtual_player_index" in mp:
-			var target_idx: int = mp.controlled_virtual_player_index
-			if target_idx > 0 and target_idx < connected_players.size():
-				if player_index == 0:
-					return connected_players[target_idx][0]
-				elif player_index == target_idx:
-					return connected_players[0][0]
+		var sc = tree.current_scene
+		if sc == null or sc.name != "DifficultySelection":
+			var mp = root.get_node_or_null("ModLoader/Brotato8P-MorePlayers/MPService")
+			if mp != null and "controlled_virtual_player_index" in mp:
+				var target_idx: int = mp.controlled_virtual_player_index
+				if target_idx > 0 and target_idx < connected_players.size():
+					if player_index == 0:
+						return connected_players[target_idx][0]
+					elif player_index == target_idx:
+						return connected_players[0][0]
 	return connected_players[player_index][0]
 
 

@@ -6,7 +6,6 @@ func _ready() -> void:
 	if tree != null and tree.get_root() != null:
 		var mp = tree.get_root().get_node_or_null("ModLoader/Brotato8P-MorePlayers/MPService")
 		if mp != null:
-			mp.controlled_virtual_player_index = -1
 			mp._sync_controlled_player_devices()
 			mp.call_deferred("_sync_controlled_player_devices")
 

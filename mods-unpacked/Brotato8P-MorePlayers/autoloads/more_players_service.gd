@@ -1280,41 +1280,18 @@ func remove_virtual_player() -> bool:
 
 func get_eligible_controlled_players() -> Array:
 	var eligible := []
-	var tree = get_tree()
-	if tree == null or tree.current_scene == null or not RunData.is_coop_run:
+	if not RunData.is_coop_run:
 		return eligible
-	var sc = tree.current_scene
 	var count: int = CoopService.connected_players.size()
-	if count <= 0:
-		return eligible
-
-	if sc.name == "DifficultySelection":
-		return [0]
-	if (sc.name == "WeaponSelection" or sc.name == "CoopShop") and sc.has_method("get_active_batch_players"):
-		eligible = sc.get_active_batch_players()
-		if not eligible.empty():
-			return eligible
-	if sc.name == "Main" and "_coop_upgrades_ui" in sc and sc._coop_upgrades_ui != null and sc._coop_upgrades_ui.visible:
-		if sc._coop_upgrades_ui.has_method("get_active_batch_players"):
-			eligible = sc._coop_upgrades_ui.get_active_batch_players()
-			if not eligible.empty():
-				return eligible
-
 	for i in range(count):
 		eligible.push_back(i)
 	return eligible
 
 
 func ensure_controlled_player_in_eligible() -> void:
-	var eligible: Array = get_eligible_controlled_players()
-	if eligible.empty():
-		return
-	var curr: int = 0 if controlled_virtual_player_index < 0 else controlled_virtual_player_index
-	if not eligible.has(curr):
-		var target: int = eligible[0]
-		controlled_virtual_player_index = -1 if target == 0 else target
-		if target > 0:
-			show_toast("Controlling Player %d (Active batch)" % (target + 1))
+	var count: int = CoopService.connected_players.size()
+	if count > 0 and controlled_virtual_player_index >= count:
+		controlled_virtual_player_index = -1
 	_sync_controlled_player_devices()
 
 
