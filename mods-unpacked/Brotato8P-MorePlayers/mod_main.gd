@@ -33,6 +33,9 @@ const EXTENSIONS = [
 	"coop_shop_ext.gd",
 	"coop_player_selector_ext.gd",
 	"coop_end_run_ext.gd",
+	"gpe_spawner_ext.gd",
+	"bullets_generator_ext.gd",
+	"generation_zone_manager_ext.gd",
 ]
 
 
