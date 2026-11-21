@@ -31,6 +31,7 @@ const EXTENSIONS = [
 	"upgrades_ui_ext.gd",
 	"base_shop_ext.gd",
 	"coop_shop_ext.gd",
+	"coop_resume_ext.gd",
 	"coop_player_selector_ext.gd",
 	"coop_end_run_ext.gd",
 	"gpe_spawner_ext.gd",
