@@ -1364,10 +1364,10 @@ func set_focus_emulators_active_set(scope_node: Node, active_indices: Array) -> 
 			fe.set_process_unhandled_input(is_active)
 
 
-func clone_indexed_control(scene_root: Node, template_node: Node, base_name: String, new_one_based_index: int, register_unique: bool = true) -> Node:
+func clone_indexed_control(scene_root: Node, template_node: Node, base_name: String, new_one_based_index: int, register_unique: bool = true, target_parent: Node = null) -> Node:
 	if template_node == null:
 		return null
-	var parent = template_node.get_parent()
+	var parent: Node = target_parent if target_parent != null else template_node.get_parent()
 	if parent == null:
 		return null
 	var new_name = "%s%d" % [base_name, new_one_based_index]

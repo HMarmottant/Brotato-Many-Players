@@ -57,13 +57,9 @@ func _enter_tree() -> void:
 
 	for i in range(5, min(CAPACITY, player_count) + 1):
 		if c4 != null:
-			var c_clone = mp.clone_indexed_control(self, c4, "UpgradesUIPlayerContainer", i, true)
+			var dest_parent: Node = _upgrades_row2_hbox if (_upgrades_row2_hbox != null and i > row1_count) else null
+			var c_clone = mp.clone_indexed_control(self, c4, "UpgradesUIPlayerContainer", i, true, dest_parent)
 			if c_clone != null:
-				if _upgrades_row2_hbox != null and i > row1_count:
-					c_clone.get_parent().remove_child(c_clone)
-					_upgrades_row2_hbox.add_child(c_clone)
-					c_clone.owner = self
-					c_clone.unique_name_in_owner = true
 				c_clone.visible = false
 				_extra_player_containers.push_back(c_clone)
 		if sp4 != null:

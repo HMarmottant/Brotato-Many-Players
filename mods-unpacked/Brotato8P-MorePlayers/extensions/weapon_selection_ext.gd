@@ -143,25 +143,9 @@ func _fit_and_center_hbox(hbox: Control, avail_w: float) -> void:
 	if hbox == null or not is_instance_valid(hbox):
 		return
 	var parent = hbox.get_parent()
-	if parent == null:
+	if parent == null or not is_instance_valid(parent):
 		return
-	var wrapper: Control = null
-	if parent.name.begins_with("MPWeaponCenterWrapper"):
-		wrapper = parent
-	else:
-		wrapper = Control.new()
-		wrapper.name = "MPWeaponCenterWrapper_" + hbox.name
-		wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		wrapper.size_flags_vertical = hbox.size_flags_vertical
-		var idx := hbox.get_index()
-		parent.remove_child(hbox)
-		parent.add_child(wrapper)
-		parent.move_child(wrapper, idx)
-		wrapper.add_child(hbox)
 	if hbox is HBoxContainer:
-		if not hbox.is_connected("sort_children", self, "_fit_all_weapon_hboxes"):
-			hbox.connect("sort_children", self, "_fit_all_weapon_hboxes")
 		if hbox.alignment != BoxContainer.ALIGN_CENTER:
 			hbox.alignment = BoxContainer.ALIGN_CENTER
 	var nat_size: Vector2 = hbox.get_combined_minimum_size()
@@ -178,17 +162,15 @@ func _fit_and_center_hbox(hbox: Control, avail_w: float) -> void:
 	var used_w: float = max(max(nat_size.x, content_w), est_w if vis_n > 4 else 0.0)
 	var nat_h: float = max(120.0, nat_size.y)
 	var s: float = min(1.0, avail_w / max(1.0, used_w))
-	if abs(wrapper.rect_min_size.x - avail_w) > 1.0 or abs(wrapper.rect_min_size.y - nat_h * s) > 1.0:
-		wrapper.rect_min_size = Vector2(avail_w, nat_h * s)
 	if abs(hbox.rect_scale.x - s) > 0.002:
 		hbox.rect_scale = Vector2(s, s)
 	var logical_w: float = max(avail_w, used_w)
 	if abs(hbox.rect_size.x - logical_w) > 1.0 or abs(hbox.rect_size.y - nat_h) > 1.0:
 		hbox.rect_size = Vector2(logical_w, nat_h)
 	var drawn_w: float = logical_w * s
-	var target_pos := Vector2((avail_w - drawn_w) * 0.5, 0.0)
-	if hbox.rect_position.distance_to(target_pos) > 1.0:
-		hbox.rect_position = target_pos
+	var target_x: float = (avail_w - drawn_w) * 0.5
+	if abs(hbox.rect_position.x - target_x) > 1.0:
+		hbox.rect_position.x = target_x
 
 
 func _input(event: InputEvent) -> void:

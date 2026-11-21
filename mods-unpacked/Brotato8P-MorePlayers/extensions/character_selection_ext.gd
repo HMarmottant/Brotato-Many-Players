@@ -122,45 +122,45 @@ func _apply_dynamic_panel_widths(visible_slots: int) -> void:
 			lp.rect_min_size.x = min(300.0, slot_w) if visible_slots > 4 else 300.0
 
 	if RunData.is_coop_run and hbox is HBoxContainer:
+		_center_coop_panels_hbox(hbox)
 		call_deferred("_center_coop_panels_hbox", hbox)
 
 
+func _process(_delta: float) -> void:
+	if RunData.is_coop_run and _panel1 != null and is_instance_valid(_panel1):
+		var hbox = _panel1.get_parent()
+		if hbox is Control:
+			_center_coop_panels_hbox(hbox)
+
+
 func _center_coop_panels_hbox(hbox: Control) -> void:
-	if not is_instance_valid(hbox):
+	if hbox == null or not is_instance_valid(hbox):
 		return
 	var desc_cont = hbox.get_parent()
-	if desc_cont == null:
+	if desc_cont == null or not is_instance_valid(desc_cont):
 		return
-	var wrapper: Control = null
-	if desc_cont.name == "MPCharCenterWrapper":
-		wrapper = desc_cont
-		desc_cont = wrapper.get_parent()
-	else:
-		wrapper = Control.new()
-		wrapper.name = "MPCharCenterWrapper"
-		wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var idx := hbox.get_index()
-		desc_cont.remove_child(hbox)
-		desc_cont.add_child(wrapper)
-		desc_cont.move_child(wrapper, idx)
-		wrapper.add_child(hbox)
 
 	var avail_w := 1856.0
-	var run_opts = desc_cont.get_node_or_null("RunOptionsPanel") if desc_cont != null else null
+	var run_opts = desc_cont.get_node_or_null("RunOptionsPanel")
 	if run_opts is Control and run_opts.visible:
 		avail_w = max(600.0, 1856.0 - run_opts.rect_size.x - 47.0)
-	wrapper.rect_min_size = Vector2(avail_w, 500.0)
+		var target_ro_x: float = 1856.0 - run_opts.rect_size.x
+		if abs(run_opts.rect_position.x - target_ro_x) > 1.0:
+			run_opts.rect_position.x = target_ro_x
 
-	if hbox is HBoxContainer:
+	if hbox is HBoxContainer and hbox.alignment != BoxContainer.ALIGN_CENTER:
 		hbox.alignment = BoxContainer.ALIGN_CENTER
 	var nat_size: Vector2 = hbox.get_combined_minimum_size()
 	var s: float = min(1.0, avail_w / max(1.0, nat_size.x))
-	hbox.rect_scale = Vector2(s, s)
-	hbox.rect_size = Vector2(max(avail_w, nat_size.x), 500.0)
-	var drawn_w: float = hbox.rect_size.x * s
-	hbox.rect_position = Vector2((avail_w - drawn_w) * 0.5, (500.0 - 500.0 * s) * 0.5)
+	var target_size := Vector2(max(avail_w, nat_size.x), 500.0)
+	var drawn_w: float = target_size.x * s
+	var target_pos := Vector2((avail_w - drawn_w) * 0.5, (500.0 - 500.0 * s) * 0.5)
+	if abs(hbox.rect_scale.x - s) > 0.002:
+		hbox.rect_scale = Vector2(s, s)
+	if hbox.rect_size.distance_to(target_size) > 1.0:
+		hbox.rect_size = target_size
+	if hbox.rect_position.distance_to(target_pos) > 1.0:
+		hbox.rect_position = target_pos
 
 
 func _on_ZoneSelectionButton_item_selected(index: int) -> void:
