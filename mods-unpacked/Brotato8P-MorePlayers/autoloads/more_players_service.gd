@@ -1029,28 +1029,28 @@ func get_map_scale_per_extra_player() -> float:
 	var cfg = get_config()
 	if cfg != null and cfg.has_method("get_map_scale_per_extra_player"):
 		return cfg.get_map_scale_per_extra_player()
-	return 0.15
+	return 0.06
 
 
 func get_enemy_count_per_extra_player() -> float:
 	var cfg = get_config()
 	if cfg != null and cfg.has_method("get_enemy_count_per_extra_player"):
 		return cfg.get_enemy_count_per_extra_player()
-	return 0.25
+	return 0.35
 
 
 func get_enemy_hp_per_extra_player() -> float:
 	var cfg = get_config()
 	if cfg != null and cfg.has_method("get_enemy_hp_per_extra_player"):
 		return cfg.get_enemy_hp_per_extra_player()
-	return 0.40
+	return 0.05
 
 
 func get_enemy_dmg_per_extra_player() -> float:
 	var cfg = get_config()
 	if cfg != null and cfg.has_method("get_enemy_dmg_per_extra_player"):
 		return cfg.get_enemy_dmg_per_extra_player()
-	return 0.10
+	return 0.08
 
 
 func is_extra_keyboard_enabled() -> bool:

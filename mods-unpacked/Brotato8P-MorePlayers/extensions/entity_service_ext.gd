@@ -15,7 +15,7 @@ func get_final_enemy_damage(from_value: float, percent_modifier: int = 0) -> int
 	var p_count: int = RunData.get_real_player_count() if RunData.has_method("get_real_player_count") else RunData.get_player_count()
 	if not had_cache and p_count > 4 and factor_cache.has(cache_key):
 		var mp = _get_mp_service()
-		var extra_dmg_rate: float = mp.get_enemy_dmg_per_extra_player() if mp != null else 0.10
+		var extra_dmg_rate: float = mp.get_enemy_dmg_per_extra_player() if mp != null else 0.08
 		var base_rate: float = CoopService.additional_enemy_damage_per_coop_player
 		var vanilla_coop: float = max(0.01, 1.0 + float(p_count - 1) * base_rate)
 		var custom_coop: float = max(0.01, 1.0 + 3.0 * base_rate + float(p_count - 4) * extra_dmg_rate)
@@ -32,7 +32,7 @@ func get_final_enemy_health(from_value: int, percent_modifier: int = 0) -> int:
 	var p_count: int = RunData.get_real_player_count() if RunData.has_method("get_real_player_count") else RunData.get_player_count()
 	if not had_cache and p_count > 4 and factor_cache.has(cache_key):
 		var mp = _get_mp_service()
-		var extra_hp_rate: float = mp.get_enemy_hp_per_extra_player() if mp != null else 0.40
+		var extra_hp_rate: float = mp.get_enemy_hp_per_extra_player() if mp != null else 0.05
 		var base_rate: float = CoopService.additional_enemy_health_per_coop_player
 		var vanilla_coop: float = max(0.01, 1.0 + float(p_count - 1) * base_rate)
 		var custom_coop: float = max(0.01, 1.0 + 3.0 * base_rate + float(p_count - 4) * extra_hp_rate)

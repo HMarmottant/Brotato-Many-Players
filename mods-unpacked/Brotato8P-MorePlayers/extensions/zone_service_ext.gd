@@ -19,7 +19,7 @@ func set_current_zone(p_current_zone: ZoneData) -> void:
 		var scale_factor := 1.0
 		if p_count > 4:
 			var mp = _get_mp_service()
-			var per_extra: float = mp.get_map_scale_per_extra_player() if mp != null else 0.15
+			var per_extra: float = mp.get_map_scale_per_extra_player() if mp != null else 0.06
 			scale_factor = max(1.0, 1.0 + float(p_count - 4) * per_extra)
 		p_current_zone.width = int(round(float(base_w) * scale_factor))
 		p_current_zone.height = int(round(float(base_h) * scale_factor))

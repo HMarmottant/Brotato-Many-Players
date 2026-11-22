@@ -35,11 +35,11 @@ func init(
 
 	if p_count > 4 and current_wave_data != null:
 		var mp = _get_mp_service()
-		var extra_rate: float = mp.get_enemy_count_per_extra_player() if mp != null else 0.25
+		var extra_rate: float = mp.get_enemy_count_per_extra_player() if mp != null else 0.35
 		if not current_wave_data.has_meta("mp_base_max_enemies"):
 			current_wave_data.set_meta("mp_base_max_enemies", current_wave_data.max_enemies)
 		var base_max: int = int(current_wave_data.get_meta("mp_base_max_enemies"))
-		var extra_cap: int = int(round(float(base_max) * float(p_count - 4) * (extra_rate * 0.5)))
+		var extra_cap: int = int(round(float(base_max) * float(p_count - 4) * (extra_rate * 0.75)))
 		current_wave_data.max_enemies = base_max + extra_cap
 
 	.init(zone_min_pos, zone_max_pos, current_wave_data, wave_timer)
@@ -60,7 +60,7 @@ func on_group_spawn_timing_reached(group_data: WaveGroupData) -> void:
 		if _base_additional_enemies_rate < 0.0:
 			_base_additional_enemies_rate = CoopService.additional_enemies_per_coop_player
 		var mp = _get_mp_service()
-		var extra_rate: float = mp.get_enemy_count_per_extra_player() if mp != null else 0.25
+		var extra_rate: float = mp.get_enemy_count_per_extra_player() if mp != null else 0.35
 		var total_coop_factor: float = 3.0 * _base_additional_enemies_rate + float(p_count - 4) * extra_rate
 		CoopService.additional_enemies_per_coop_player = total_coop_factor / float(max(1, p_count - 1))
 		.on_group_spawn_timing_reached(group_data)

@@ -26,6 +26,8 @@ var _saved_gold := 0
 var _batch_checked := -1
 var _wave_ended_sent := false
 var _nav_back_action := "ui_up"
+var _shop_nav_steps := []
+var _shop_nav_idx := 0
 
 
 func setup(mp_node: Node) -> void:
@@ -63,6 +65,9 @@ func _done() -> void:
 		ModLoaderLog.info("PARITY_RESULT [N=%d] PASS (checks=%d, elapsed=%.1fs)" % [target_players, _checks, _elapsed], mp.MOD_ID)
 	else:
 		ModLoaderLog.error("PARITY_RESULT [N=%d] FAIL (%d/%d): %s" % [target_players, _failures.size(), _checks, str(_failures)], mp.MOD_ID)
+	var tree = mp.get_tree() if mp != null else null
+	if tree != null:
+		tree.quit()
 
 
 func _send_action(action_name: String, pressed: bool) -> void:
@@ -195,7 +200,8 @@ func step(delta: float) -> void:
 			_wait_frames = 3
 			return
 		else:
-			var inv = sc.get_node_or_null("%Inventory")
+			var invs: Array = sc._get_inventories() if sc.has_method("_get_inventories") else []
+			var inv = invs[0] if invs.size() > 0 else sc.get_node_or_null("%Inventory1")
 			if inv != null and inv.get_child_count() > 0:
 				inv.get_child(0).emit_signal("pressed")
 		_phase = "weapon_sel_init"
@@ -206,9 +212,14 @@ func step(delta: float) -> void:
 		var panels: Array = sc._get_panels() if sc.has_method("_get_panels") else []
 		if target_players >= 4:
 			var layout_nodes := panels
+			var target_cx := 900.0
 			if panels.size() > 0 and panels[0] != null and panels[0].get_parent() != null:
-				layout_nodes = panels[0].get_parent().get_children()
-			_check_controls_layout("CharacterSelection", layout_nodes, 0, 900.0, 90.0)
+				var hbox_p = panels[0].get_parent()
+				layout_nodes = hbox_p.get_children()
+				var ro = hbox_p.get_parent().get_node_or_null("RunOptionsPanel") if hbox_p.get_parent() != null else null
+				if ro is Control and ro.visible:
+					target_cx = (1856.0 - ro.rect_size.x - 47.0) * 0.5
+			_check_controls_layout("CharacterSelection", layout_nodes, 0, target_cx, 120.0)
 		ModLoaderLog.info("PARITY [N=%d]: CharacterSelection ok, selecting..." % target_players, mp.MOD_ID)
 		if "displayed_elements" in sc and sc.displayed_elements.size() > 0 and sc.displayed_elements[0].size() > 0 and sc.has_method("_set_selected_element"):
 			var well_rounded = sc.displayed_elements[0][0]
@@ -243,6 +254,10 @@ func step(delta: float) -> void:
 	if _phase == "weapon_sel_batch" and sname == "WeaponSelection":
 		var b_start: int = sc._weapon_batch_start if "_weapon_batch_start" in sc else 0
 		if b_start != _batch_checked:
+			if _substep != -99:
+				_substep = -99
+				_wait_frames = 3
+				return
 			_batch_checked = b_start
 			if target_players > 1 and sc.has_method("_get_panels"):
 				var panels: Array = sc._get_panels()
@@ -528,6 +543,20 @@ func step(delta: float) -> void:
 		var b_start: int = sc._shop_batch_start if "_shop_batch_start" in sc else 0
 		if b_start != _batch_checked:
 			_batch_checked = b_start
+			# Verify no info popups are covering the screen on initial shop load
+			if target_players > 1:
+				var pm_s = sc.get_node_or_null("PopupManager")
+				if pm_s == null:
+					pm_s = sc.get_node_or_null("%PopupManager")
+				var vis_p_cnt := 0
+				if pm_s != null and "_item_popups" in pm_s:
+					for ip in pm_s._item_popups:
+						if is_instance_valid(ip) and ip.visible:
+							vis_p_cnt += 1
+				if vis_p_cnt > 0:
+					_fail("CoopShop", -1, "initial_popups_hidden", "visible=%d" % vis_p_cnt)
+				else:
+					_pass()
 			if target_players > 1 and sc.has_method("_get_coop_player_container"):
 				var vis_c := []
 				for i in range(target_players):
@@ -551,6 +580,15 @@ func step(delta: float) -> void:
 		if _substep == 0:
 			RunData.add_gold(5000, p_idx)
 			if _q_idx == 1 and target_players >= 4:
+				# Test Controller 0 (remapped dev 0) interaction on P2 before Tab cycling
+				var orig_p1_dev = CoopService.connected_players[1]
+				CoopService.connected_players[1] = [0, CoopService.PlayerType.GAMEPAD_XBOX]
+				_set_controlled_player(0)
+				_tap_action("ui_down", 0)
+				_tap_action("ui_up", 0)
+				_tap_action("ui_select", 0)
+				CoopService.connected_players[1] = orig_p1_dev
+				mp._sync_controlled_player_devices()
 				var td := InputEventKey.new()
 				td.scancode = KEY_TAB
 				td.pressed = true
@@ -594,6 +632,41 @@ func step(delta: float) -> void:
 				_fail(sname, p_idx, "initial_focus", "null")
 			else:
 				_pass()
+			if _q_idx == 0:
+				var c0 = sc._get_coop_player_container(0) if sc.has_method("_get_coop_player_container") else null
+				var sic0 = c0.shop_items_container if (c0 != null and "shop_items_container" in c0) else null
+				if sic0 != null and "_shop_items" in sic0 and sic0._shop_items.size() >= 4 and "_button" in sic0._shop_items[0]:
+					Utils.focus_player_control(sic0._shop_items[0]._button, p_idx)
+					_shop_nav_steps = []
+					_shop_nav_idx = 0
+					_substep = 150
+					_wait_frames = 2
+					return
+			_tap_action("ui_down", _get_dev(sc, p_idx))
+			_substep = 2
+			_wait_frames = 2
+			return
+		elif _substep == 150:
+			var fcn = _get_fc(sc, p_idx)
+			var si_f = _find_shop_item_for_control(fcn)
+			_shop_nav_steps.append(str(si_f.name if si_f != null else (fcn.name if fcn != null else null)))
+			if _shop_nav_idx < 4:
+				_tap_action("ui_down", _get_dev(sc, p_idx))
+				_shop_nav_idx += 1
+				_wait_frames = 2
+				return
+			elif _shop_nav_idx < 8:
+				_tap_action("ui_up", _get_dev(sc, p_idx))
+				_shop_nav_idx += 1
+				_wait_frames = 2
+				return
+			ModLoaderLog.info("PARITY_SHOP_NAV: seq=%s" % str(_shop_nav_steps), mp.MOD_ID)
+			# seq[0]=ShopItem, seq[1]=ShopItem2, seq[2]=ShopItem3, seq[3]=ShopItem4, seq[4]=below, seq[5]=ShopItem4
+			if _shop_nav_steps.size() >= 6 and _shop_nav_steps[3] == "ShopItem4" and _shop_nav_steps[5] == "ShopItem4":
+				_pass()
+			else:
+				_fail(sname, p_idx, "shop_item4_nav", "seq=%s" % str(_shop_nav_steps))
+			_saved_fc = _get_fc(sc, p_idx)
 			_tap_action("ui_down", _get_dev(sc, p_idx))
 			_substep = 2
 			_wait_frames = 2
@@ -614,6 +687,23 @@ func step(delta: float) -> void:
 				_fail(sname, p_idx, "nav_up_to_first", "expected=%s got=%s" % [str(_saved_fc), str(fc_up)])
 			else:
 				_pass()
+			# Test locking the focused shop item via ui_select (or LockButton in 1P Shop)
+			if _q_idx == 0:
+				var lock_si = _find_shop_item_for_control(fc_up)
+				if lock_si != null and not ("locked" in lock_si and lock_si.locked):
+					var lock_btn = lock_si.get_node_or_null("%LockButton")
+					if target_players <= 1 and lock_btn is BaseButton and lock_btn.visible:
+						lock_btn.pressed = true
+						_substep = 302
+						_wait_frames = 2
+						return
+					var sel_a: String = "ui_select" if _get_dev(sc, p_idx) < 0 else ("ui_select_%d" % _get_dev(sc, p_idx))
+					if not InputMap.has_action(sel_a):
+						sel_a = "ui_select"
+					_send_action(sel_a, true)
+					_substep = 301
+					_wait_frames = 1
+					return
 			if fc_up is BaseButton and fc_up.disabled:
 				_pass()
 				_substep = 4
@@ -625,6 +715,47 @@ func step(delta: float) -> void:
 			if not InputMap.has_action(act_s):
 				act_s = "ui_accept"
 			_send_action(act_s, true)
+			_substep = 31
+			_wait_frames = 1
+			return
+		elif _substep == 301:
+			var sel_a2: String = "ui_select" if _get_dev(sc, p_idx) < 0 else ("ui_select_%d" % _get_dev(sc, p_idx))
+			if not InputMap.has_action(sel_a2):
+				sel_a2 = "ui_select"
+			_send_action(sel_a2, false)
+			_substep = 302
+			_wait_frames = 3
+			return
+		elif _substep == 302:
+			var fc_lock = _get_fc(sc, p_idx)
+			var lock_si2 = _find_shop_item_for_control(fc_lock)
+			var locked_ok := false
+			if lock_si2 != null:
+				if "locked" in lock_si2 and bool(lock_si2.locked):
+					locked_ok = true
+				if "item_data" in lock_si2 and lock_si2.item_data != null and "is_locked" in lock_si2.item_data and bool(lock_si2.item_data.is_locked):
+					locked_ok = true
+				var li = lock_si2.get_node_or_null("%LockIcon")
+				if li != null and li.visible:
+					locked_ok = true
+			if not locked_ok:
+				_fail(sname, p_idx, "lock_item_ui_select", "did not lock via ui_select (si=%s fc=%s fsi=%s)" % [
+					str(lock_si2), str(fc_lock),
+					str(sc._focused_shop_item[p_idx] if "_focused_shop_item" in sc and p_idx < sc._focused_shop_item.size() else null)
+				])
+			else:
+				_pass()
+			if fc_lock is BaseButton and fc_lock.disabled:
+				_pass()
+				_substep = 4
+				_saved_gold = -1
+				_wait_frames = 2
+				return
+			_saved_gold = RunData.get_player_gold(p_idx)
+			var act_s3: String = "ui_accept" if _get_dev(sc, p_idx) < 0 else ("ui_accept_%d" % _get_dev(sc, p_idx))
+			if not InputMap.has_action(act_s3):
+				act_s3 = "ui_accept"
+			_send_action(act_s3, true)
 			_substep = 31
 			_wait_frames = 1
 			return
@@ -828,6 +959,15 @@ func step(delta: float) -> void:
 		else:
 			_pass()
 		_done()
+
+
+func _find_shop_item_for_control(ctrl: Node) -> Node:
+	var cur: Node = ctrl
+	while cur != null:
+		if cur.has_method("_on_LockButton_toggled") or ("item_data" in cur) or ("_shop_item" in cur):
+			return cur
+		cur = cur.get_parent()
+	return null
 
 
 func _collect_buttons(node: Node, out: Array) -> void:

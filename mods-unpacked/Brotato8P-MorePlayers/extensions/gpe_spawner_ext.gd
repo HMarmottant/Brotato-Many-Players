@@ -41,7 +41,7 @@ func spawn_holes_full_scene() -> void:
 	var map_center: Vector2 = ZoneService.get_map_center()
 	var min_center_clearance := 260.0
 	var edge_margin := 140.0
-	var min_hole_dist := 280.0
+	var min_hole_dist := 220.0
 	var placed_positions := []
 
 	hole_instance.global_position = pos
@@ -63,13 +63,13 @@ func spawn_holes_full_scene() -> void:
 
 	_gpe_container.add_child(hole_instance)
 
-	var linear_scale := min(scale_vec.x, scale_vec.y)
-	if linear_scale > 1.08 and placed_positions.size() > 0:
-		var extra_count := int(round(float(placed_positions.size()) * (linear_scale - 1.0)))
+	var area_scale: float = scale_vec.x * scale_vec.y
+	if area_scale > 1.15 and placed_positions.size() > 0:
+		var extra_count: int = int(clamp(round(float(placed_positions.size()) * (area_scale - 1.0)), 0.0, 120.0))
 		for _i in range(extra_count):
 			var best_pos := Vector2.ZERO
 			var found := false
-			for _try in range(40):
+			for _try in range(60):
 				var cand := Vector2(
 					rand_range(edge_margin, max(edge_margin + 1.0, actual_max.x - edge_margin)),
 					rand_range(edge_margin, max(edge_margin + 1.0, actual_max.y - edge_margin))
@@ -92,10 +92,10 @@ func spawn_holes_full_scene() -> void:
 
 func spawn_holes() -> Array:
 	var actual_max: Vector2 = ZoneService.current_zone_max_position
-	var linear_scale := 1.0
-	if actual_max.x > 2048.0:
-		linear_scale = max(1.0, actual_max.x / 2048.0)
-	var target_count := int(clamp(round(10.0 * linear_scale), 10.0, 24.0))
+	var area_scale := 1.0
+	if actual_max.x > 2048.0 and actual_max.y > 1536.0:
+		area_scale = max(1.0, (actual_max.x / 2048.0) * (actual_max.y / 1536.0))
+	var target_count := int(clamp(round(10.0 * area_scale), 10.0, 90.0))
 	var map_center: Vector2 = ZoneService.get_map_center()
 	var min_center_clearance := 260.0
 

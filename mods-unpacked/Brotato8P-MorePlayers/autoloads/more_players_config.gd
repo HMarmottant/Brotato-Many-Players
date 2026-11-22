@@ -16,10 +16,10 @@ func _ready() -> void:
 func _default_values() -> Dictionary:
 	return {
 		"max_players": 12,
-		"map_scale_per_extra_player": 0.15,
-		"enemy_count_per_extra_player": 0.25,
-		"enemy_hp_per_extra_player": 0.40,
-		"enemy_dmg_per_extra_player": 0.10,
+		"map_scale_per_extra_player": 0.06,
+		"enemy_count_per_extra_player": 0.35,
+		"enemy_hp_per_extra_player": 0.05,
+		"enemy_dmg_per_extra_player": 0.08,
 		"enable_extra_keyboard_players": true,
 		"follow_p1_for_virtual_players": true,
 		"bot_auto_select_menus": true,
@@ -52,11 +52,11 @@ func _register_options() -> void:
 			{
 				"type": "slider",
 				"id": "map_scale_per_extra_player",
-				"label": "Map Size Scale per Player > 4 (+0.15 = +15% per extra player)",
+				"label": "Map Size Scale per Player > 4 (+0.06 = +6% per extra player)",
 				"min": 0.0,
 				"max": 0.50,
-				"step": 0.05,
-				"default": 0.15
+				"step": 0.02,
+				"default": 0.06
 			},
 			{
 				"type": "slider",
@@ -65,7 +65,7 @@ func _register_options() -> void:
 				"min": 0.0,
 				"max": 1.0,
 				"step": 0.05,
-				"default": 0.25
+				"default": 0.35
 			},
 			{
 				"type": "slider",
@@ -74,7 +74,7 @@ func _register_options() -> void:
 				"min": 0.0,
 				"max": 1.50,
 				"step": 0.05,
-				"default": 0.40
+				"default": 0.05
 			},
 			{
 				"type": "slider",
@@ -82,8 +82,8 @@ func _register_options() -> void:
 				"label": "Extra Enemy Damage Multiplier per Player > 4",
 				"min": 0.0,
 				"max": 1.0,
-				"step": 0.05,
-				"default": 0.10
+				"step": 0.02,
+				"default": 0.08
 			},
 			{
 				"type": "toggle",
