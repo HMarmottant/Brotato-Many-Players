@@ -232,6 +232,37 @@ func _arrange_multiplayer_hud(p_count: int) -> void:
 		var col_count: int = right_count if is_right else left_count
 		var row_idx: int = int(floor(float(i) / 2.0))
 
+		# Normalize child order (LifeBar -> XPBar -> Gold) and side alignment for left/right columns
+		var p_num := i + 1
+		var lb = hc.get_node_or_null("UILifeBarP%d" % p_num)
+		var xb = hc.get_node_or_null("UIXPBarP%d" % p_num)
+		var gd = hc.get_node_or_null("UIGoldP%d" % p_num)
+		var hp_ui = hc.get_node_or_null("UIHitProtection")
+		var child_pos := 0
+		if lb != null:
+			hc.move_child(lb, child_pos)
+			child_pos += 1
+		if xb != null:
+			hc.move_child(xb, child_pos)
+			child_pos += 1
+		if gd != null:
+			hc.move_child(gd, child_pos)
+			if gd is BoxContainer:
+				gd.alignment = BoxContainer.ALIGN_END if is_right else BoxContainer.ALIGN_BEGIN
+		if hp_ui != null and hp_ui is BoxContainer:
+			hp_ui.alignment = BoxContainer.ALIGN_END if is_right else BoxContainer.ALIGN_BEGIN
+
+		var ttp = get_node_or_null("%UIThingsToProcessPlayerContainer" + str(p_num))
+		if ttp != null:
+			var ttp_vbox = ttp.get_node_or_null("VBoxContainer")
+			if ttp_vbox != null:
+				var upg = ttp_vbox.get_node_or_null("Upgrades")
+				if upg is BoxContainer:
+					upg.alignment = BoxContainer.ALIGN_END if is_right else BoxContainer.ALIGN_BEGIN
+				var cons = ttp_vbox.get_node_or_null("Consumables")
+				if cons is BoxContainer:
+					cons.alignment = BoxContainer.ALIGN_END if is_right else BoxContainer.ALIGN_BEGIN
+
 		var x_pos: float = (1920.0 - margin_x - scaled_w) if is_right else margin_x
 		var y_pos: float = margin_y
 		if col_count >= 2:
