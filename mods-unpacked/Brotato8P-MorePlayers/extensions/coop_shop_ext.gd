@@ -6,6 +6,7 @@ const TWO_ROW_MIN_PLAYERS = 7
 var _extra_player_containers := []
 var _extra_stat_popups := []
 var _shop_row2_hbox: HBoxContainer = null
+var _last_shop_focus_sig := ""
 
 
 func _get_mp_service() -> Node:
@@ -119,12 +120,89 @@ func _apply_coop_shop_layout(player_count: int) -> void:
 
 	_fit_shop_hbox()
 	call_deferred("_fit_shop_hbox")
+	_wire_coop_shop_focus_neighbours(player_count)
+	call_deferred("_wire_coop_shop_focus_neighbours", player_count)
 
 	if mp != null:
 		mp.set_focus_emulators_active_set(self, active_indices)
 		mp.ensure_controlled_player_in_eligible()
 		mp.call_deferred("ensure_controlled_player_in_eligible")
 		mp.is_syncing_virtual_devices = prev_sync
+
+
+func _process(_delta: float) -> void:
+	var player_count: int = RunData.get_player_count()
+	if player_count <= 4:
+		return
+	var sig := ""
+	for i in range(player_count):
+		var c = _get_coop_player_container(i)
+		if c == null or not ("shop_items_container" in c) or c.shop_items_container == null:
+			continue
+		for si in c.shop_items_container._shop_items:
+			if is_instance_valid(si) and si.visible and ("active" in si and si.active):
+				sig += "1"
+			else:
+				sig += "0"
+	if sig != _last_shop_focus_sig:
+		_last_shop_focus_sig = sig
+		_wire_coop_shop_focus_neighbours(player_count)
+
+
+func _wire_coop_shop_focus_neighbours(player_count: int) -> void:
+	for i in range(player_count):
+		var c = _get_coop_player_container(i)
+		if c == null or not ("shop_items_container" in c) or c.shop_items_container == null:
+			continue
+		var active_btns := []
+		for si in c.shop_items_container._shop_items:
+			if not is_instance_valid(si) or not si.visible:
+				continue
+			if "active" in si and not si.active:
+				continue
+			var btn = si._button if "_button" in si else si.get_node_or_null("%BuyButton")
+			if btn is Control and btn.visible and btn.focus_mode != Control.FOCUS_NONE:
+				active_btns.push_back(btn)
+		if active_btns.empty():
+			continue
+		for j in range(active_btns.size()):
+			var cur: Control = active_btns[j]
+			if j > 0:
+				var prev_b: Control = active_btns[j - 1]
+				cur.focus_neighbour_top = cur.get_path_to(prev_b)
+			if j + 1 < active_btns.size():
+				var next_b: Control = active_btns[j + 1]
+				cur.focus_neighbour_bottom = cur.get_path_to(next_b)
+
+		var last_btn: Control = active_btns[active_btns.size() - 1]
+		var first_below: Control = null
+		var top_row_below := []
+		if "player_gear_container" in c and c.player_gear_container != null:
+			var pgc = c.player_gear_container
+			var inv_list := []
+			if "weapons_container" in pgc and pgc.weapons_container != null and pgc.weapons_container.visible:
+				inv_list.push_back(pgc.weapons_container)
+			if "items_container" in pgc and pgc.items_container != null and pgc.items_container.visible:
+				inv_list.push_back(pgc.items_container)
+			for ic in inv_list:
+				var grid = ic.get_node_or_null("%Elements") if ic.has_node("%Elements") else ic.find_node("Elements", true, false)
+				if grid != null and grid.get_child_count() > 0:
+					var cols: int = grid.columns if ("columns" in grid and grid.columns > 0) else 6
+					for k in range(min(cols, grid.get_child_count())):
+						var el = grid.get_child(k)
+						if el is Control and el.visible and el.focus_mode != Control.FOCUS_NONE:
+							if first_below == null:
+								first_below = el
+							top_row_below.push_back(el)
+					if first_below != null:
+						break
+		if first_below == null and "reroll_button" in c and c.reroll_button is Control and c.reroll_button.visible:
+			first_below = c.reroll_button
+			top_row_below.push_back(c.reroll_button)
+		if first_below != null:
+			last_btn.focus_neighbour_bottom = last_btn.get_path_to(first_below)
+			for el_b in top_row_below:
+				el_b.focus_neighbour_top = el_b.get_path_to(last_btn)
 
 
 func _measure_row_width(hbox: Node, sep: int) -> float:

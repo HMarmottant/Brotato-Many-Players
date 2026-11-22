@@ -1343,12 +1343,8 @@ func _sync_focus_emulators_recursive(node: Node) -> void:
 	if "_device" in node and "player_index" in node and node is FocusEmulator:
 		var new_dev: int = CoopService.get_remapped_player_device(node.player_index)
 		node._device = new_dev
-		var is_kb: bool = (new_dev == CoopService.KEYBOARD_REMAPPED_DEVICE_ID)
-		if "focused_control" in node and is_instance_valid(node.focused_control):
-			if is_kb and node.focused_control.is_visible_in_tree():
-				node.focused_control.call_deferred("grab_focus")
-			elif node.focused_control.has_focus():
-				node.focused_control.release_focus()
+		if "focused_control" in node and is_instance_valid(node.focused_control) and node.focused_control.has_focus():
+			node.focused_control.release_focus()
 	for child in node.get_children():
 		_sync_focus_emulators_recursive(child)
 
