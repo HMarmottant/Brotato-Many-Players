@@ -6,20 +6,40 @@
 	"previewfile"		"e:\\Documents\\Code\\Brotato 8p\\preview.jpg"
 	"visibility"		"0"
 	"title"		"More Players (Up to 16P Co-op)"
-	"description"		"Play local shared-map co-op with 5 to 16 players!
+	"description"		"[h1]Break the 4-Player Cap — Up to 16 Potatoes on One Arena![/h1]
+Play local shared-map co-op with [b]5 to 16 players[/b] — using physical controllers, split-keyboard, or [b]smart AI bot teammates[/b] you can spawn anytime with a single keypress!
 
-Features:
-- Up to 16 players in local shared-map co-op (configurable in ModOptions, default max 12, up to 16)
-- Bypasses Steam's 4-XInput-slot controller limit on Windows for 5+ physical controllers
-- Full UI support for 5-16 players across Character Select, Weapon Select, Wave HUD, Level-Up Upgrades, Co-op Shop, Co-op Resume (Continue Run), and End-of-Run screens
-- Balanced scaling beyond 4 players (all configurable via ModOptions):
-  * Map size: +6% per extra player (with area-scaled hole density)
-  * Enemy count: +35% per extra player
-  * Enemy HP: +5% per extra player (keeps Wave EHP per player aligned with vanilla 1P-4P)
-  * Enemy damage: +8% per extra player (matches vanilla)
-- Optional keyboard/virtual player controls (F5: Add Player, F6: Remove Player, Tab: Cycle Active Menu Player, F9: Ready All Virtual Players) with optional AI movement & menu auto-selection
+[h2]Standout Features[/h2]
+[list]
+[*][b]5 to 16 Players on One Shared Map[/b] — Default cap is 12 (configurable from 4 to 16 in Mod Options) with 16 distinct player colors and indicators.
+[*][b]Breaks the Windows & Steam 4-Controller Limit[/b] — Automatically unlocks 5+ physical controllers on Windows via SDL2 RawInput (verified with 8 simultaneous XInput & DualShock 4 gamepads — no third-party tools needed).
+[*][b]Smart AI Bot Teammates (Solo Squads or Fill Empty Slots!)[/b] — Press [b]F5[/b] to add virtual bot players. Bots use 16-direction combat steering (dodging, looting & orbiting) plus an archetype-aware build brain that automatically picks synergistic weapons, level-up upgrades, and chest items, combines weapons, locks/buys/rerolls in the shop, and readies up.
+[*][b]Full 5–16 Player UI Overhaul[/b] — Clean, readable layouts across [b]every[/b] screen: Character Select, Weapon Select, Wave HUD, Level-Up & Crate Upgrades, Co-op Shop, Co-op Resume (Continue Run), and End-of-Run Summary. Automatically switches to a two-row layout at 7+ players and keeps info popups hidden until a player interacts so the screen stays uncluttered.
+[*][b]Balanced Scaling & Abyss DLC Support[/b] — Larger arenas automatically scale Abyss holes, bullet-hell spawners, destructible props, and zone particles. Map size, enemy count, HP, and damage all scale smoothly beyond 4 players and are tunable live in-game.
+[*][b]100% Vanilla Save-Safe[/b] — Stores >4P runs in a separate file (run_v3_X_moreplayers.json) while keeping your vanilla save strictly <=4P compatible, so disabling or uninstalling the mod will never break Brotato.
+[/list]
 
-Required Mods:
-- Mod Options (Workshop ID: 3598984651 — configure max players, map size, enemy scaling, and virtual player options in-game)"
+[h2]Default Scaling Beyond 4 Players (All Configurable)[/h2]
+[list]
+[*][b]Map Size:[/b] +6% per extra player (with area-scaled Abyss hole density)
+[*][b]Enemy Count:[/b] +35% per extra player (with raised active enemy cap)
+[*][b]Enemy HP:[/b] +5% per extra player (keeps wave EHP per player aligned with vanilla 1P–4P)
+[*][b]Enemy Damage:[/b] +8% per extra player (matches vanilla)
+[/list]
+
+[h2]Extra Controls & Hotkeys[/h2]
+[list]
+[*][b]F5[/b] — Add a virtual / AI bot player
+[*][b]F6[/b] — Remove the last virtual player
+[*][b]Tab[/b] — Cycle which player your keyboard/menu cursor controls
+[*][b]F9[/b] — Auto-select / Ready all remaining players in menus
+[*][b]Split-Keyboard Support[/b] — Share one keyboard with up to 3 extra players using [b]TFGH (Y/R)[/b], [b]IJKL (O/U)[/b], or [b]Numpad 8/4/5/6 (Enter/0)[/b]
+[/list]
+
+[h2]Requirements & Compatibility[/h2]
+[list]
+[*][b]Required:[/b] [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3598984651]Mod Options[/url] (Workshop ID: 3598984651) — configure max players, arena & enemy scaling, and AI bot toggles in-game under the [b]8P+ Co-op[/b] tab.
+[*][b]Compatible:[/b] Works alongside [b]CouchCoop-QoL[/b] and vanilla 1P–4P runs.
+[/list]"
 	"changenote"		"v1.0.2: Automatically unlock >4 XInput controllers on Windows via SDL2 RawInput (verified with 8 real OS-level XInput and DualShock 4 controllers), plus separate >4P run save files (run_v3_X_moreplayers.json) so disabling or uninstalling the mod never breaks Brotato."
 }
