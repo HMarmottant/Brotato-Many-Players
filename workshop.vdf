@@ -19,7 +19,7 @@ Features:
   * Enemy damage: +8% per extra player (matches vanilla)
 - Optional keyboard/virtual player controls (F5: Add Player, F6: Remove Player, Tab: Cycle Active Menu Player, F9: Ready All Virtual Players) with optional AI movement & menu auto-selection
 
-Optional Recommended Mods:
-- ModOptions (to customize max players, map size, enemy scaling, and virtual player options in-game)"
+Required Mods:
+- Mod Options (Workshop ID: 3598984651 — configure max players, map size, enemy scaling, and virtual player options in-game)"
 	"changenote"		"v1.0.2: Automatically unlock >4 XInput controllers on Windows via SDL2 RawInput (verified with 8 real OS-level XInput and DualShock 4 controllers), plus separate >4P run save files (run_v3_X_moreplayers.json) so disabling or uninstalling the mod never breaks Brotato."
 }

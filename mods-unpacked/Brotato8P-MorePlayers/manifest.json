@@ -4,9 +4,10 @@
 	"version_number": "1.0.2",
 	"description": "Play local shared-map co-op with up to 16 players! Automatically scales arena size, hole density, enemy count/HP/damage, and all HUD/shop/level-up/resume/end-screen UIs beyond 4 players, with full ModOptions support and optional extra keyboard/virtual player controls.",
 	"website_url": "",
-	"dependencies": [],
+	"dependencies": [
+		"Oudstand-ModOptions"
+	],
 	"optional_dependencies": [
-		"Oudstand-ModOptions",
 		"CouchCoop-QoL"
 	],
 	"incompatibilities": [],
