@@ -48,6 +48,12 @@ var _autotest_long_total_items_bought := 0
 var _autotest_temp_fc = null
 var _autotest_temp_int := 0
 var _logged_joy_events := 0
+var _joy_audit_last_scene := ""
+var _joy_audit_last_players := -1
+var _joy_audit_pos_timer := 0.0
+var _joy_audit_title_timer := 0.0
+var _joy_audit_start_clicked := false
+var _joy_audit_coop_clicked := false
 var _hotkey_tab_down := false
 var _hotkey_f5_down := false
 var _hotkey_f6_down := false
@@ -159,14 +165,16 @@ func _input(event: InputEvent) -> void:
 					_hotkey_tab_down = false
 				get_tree().set_input_as_handled()
 				return
-	if _autotest_enabled and _logged_joy_events < 25 and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
-		if event is InputEventJoypadMotion and abs(event.axis_value) < 0.35:
-			return
+	if (OS.get_environment("BROTATO_8P_JOY_AUDIT") == "1" or (_autotest_enabled and _logged_joy_events < 25)) and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
+		if event is InputEventJoypadMotion:
+			if OS.get_environment("BROTATO_8P_JOY_AUDIT") == "1" or abs(event.axis_value) < 0.35:
+				return
 		_logged_joy_events += 1
 		if event is InputEventJoypadButton:
-			ModLoaderLog.info("JOY_EVENT [%d]: Button dev=%d btn=%d pressed=%s" % [
-				_logged_joy_events, event.device, event.button_index, str(event.pressed)
-			], MOD_ID)
+			if OS.get_environment("BROTATO_8P_JOY_AUDIT") != "1" or event.pressed:
+				ModLoaderLog.info("JOY_EVENT [%d]: Button dev=%d btn=%d pressed=%s" % [
+					_logged_joy_events, event.device, event.button_index, str(event.pressed)
+				], MOD_ID)
 		elif event is InputEventJoypadMotion:
 			ModLoaderLog.info("JOY_EVENT [%d]: Motion dev=%d axis=%d val=%.2f" % [
 				_logged_joy_events, event.device, event.axis, event.axis_value
@@ -252,6 +260,8 @@ func _process(delta: float) -> void:
 	_patch_couch_coop_qol()
 	_update_help_label()
 	_poll_hotkeys()
+	if OS.get_environment("BROTATO_8P_JOY_AUDIT") == "1":
+		_run_joy_audit_step(delta)
 	if _autotest_enabled:
 		if _autotest_stress_mode and _autotest_stage == 60:
 			var sc = get_tree().current_scene
@@ -1463,3 +1473,52 @@ func _patch_couch_coop_qol() -> void:
 			ensure_array_size(qol_dmg._run_damage, cap, 0)
 		if "_run_last_seen" in qol_dmg and qol_dmg._run_last_seen.size() < cap:
 			ensure_array_size(qol_dmg._run_last_seen, cap, null, false, true)
+
+
+func _run_joy_audit_step(delta: float) -> void:
+	var sc = get_tree().current_scene
+	var sn: String = sc.name if sc != null else ""
+	if sn != _joy_audit_last_scene:
+		_joy_audit_last_scene = sn
+		ModLoaderLog.info("JOY_AUDIT: Scene -> %s (connected_players=%d, joypads=%d, is_coop=%s)" % [
+			sn, CoopService.connected_players.size(), Input.get_connected_joypads().size(), str(RunData.is_coop_run)
+		], MOD_ID)
+
+	if sn == "TitleScreen" and not _joy_audit_start_clicked:
+		_joy_audit_title_timer += delta
+		if _joy_audit_title_timer >= 1.0:
+			var sbtn = sc.find_node("StartButton", true, false)
+			if sbtn != null and sbtn.visible and not sbtn.disabled:
+				_joy_audit_start_clicked = true
+				sbtn.emit_signal("pressed")
+
+	if sn == "CharacterSelection" and not _joy_audit_coop_clicked:
+		if not RunData.is_coop_run:
+			var cbtn = sc.find_node("CoopButton", true, false)
+			if cbtn != null and cbtn.visible and not cbtn.disabled:
+				_joy_audit_coop_clicked = true
+				if "pressed" in cbtn:
+					cbtn.pressed = true
+				else:
+					cbtn.emit_signal("pressed")
+				ModLoaderLog.info("JOY_AUDIT: Toggled CoopButton (is_coop=%s)" % str(RunData.is_coop_run), MOD_ID)
+		else:
+			_joy_audit_coop_clicked = true
+			ModLoaderLog.info("JOY_AUDIT: Co-op CharacterSelection ready (is_coop=True)", MOD_ID)
+
+	if CoopService.connected_players.size() != _joy_audit_last_players:
+		_joy_audit_last_players = CoopService.connected_players.size()
+		ModLoaderLog.info("JOY_AUDIT: connected_players (%d) = %s" % [
+			_joy_audit_last_players, str(CoopService.connected_players)
+		], MOD_ID)
+
+	if sn == "Main" and "_players" in sc:
+		_joy_audit_pos_timer += delta
+		if _joy_audit_pos_timer >= 0.8:
+			_joy_audit_pos_timer = 0.0
+			var pos_strs := []
+			for pi in range(sc._players.size()):
+				var pl = sc._players[pi]
+				if is_instance_valid(pl):
+					pos_strs.push_back("p%d=(%.0f,%.0f)" % [pi, pl.global_position.x, pl.global_position.y])
+			ModLoaderLog.info("JOY_AUDIT: Main positions: %s" % PoolStringArray(pos_strs).join(" "), MOD_ID)

@@ -21,5 +21,5 @@ Features:
 
 Optional Recommended Mods:
 - ModOptions (to customize max players, map size, enemy scaling, and virtual player options in-game)"
-	"changenote"		"v1.0.1: Save >4P runs in a separate file (run_v3_X_moreplayers.json), keep vanilla run_v3_X.json strictly vanilla-compatible (<=4P arrays), and auto-migrate legacy >4P saves/backups so disabling or uninstalling the mod never breaks Brotato."
+	"changenote"		"v1.0.2: Automatically unlock >4 XInput controllers on Windows via SDL2 RawInput (verified with 8 real OS-level XInput and DualShock 4 controllers), plus separate >4P run save files (run_v3_X_moreplayers.json) so disabling or uninstalling the mod never breaks Brotato."
 }

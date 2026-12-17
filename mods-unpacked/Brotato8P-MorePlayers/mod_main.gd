@@ -56,28 +56,41 @@ func _try_relaunch_without_steam_4p_controller_limit() -> bool:
 	if OS.get_environment("BROTATO_8P_SDL_READY") == "1":
 		return false
 
+	var pads = Input.get_connected_joypads()
 	var has_steam_virtual_pad := false
-	for pad_id in Input.get_connected_joypads():
+	for pad_id in pads:
 		var guid = Input.get_joy_guid(int(pad_id)).to_lower()
 		if "de280000ff11" in guid:
 			has_steam_virtual_pad = true
 			break
 
 	var ignore_devs = OS.get_environment("SDL_GAMECONTROLLER_IGNORE_DEVICES")
-	var allow_steam_vpad = OS.get_environment("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD")
-	if not has_steam_virtual_pad and ignore_devs == "" and allow_steam_vpad == "0":
+	var rawinput = OS.get_environment("SDL_JOYSTICK_RAWINPUT")
+	var corr = OS.get_environment("SDL_JOYSTICK_RAWINPUT_CORRELATE_XINPUT")
+	var needs_rawinput_unlock: bool = (pads.size() >= 4) and (rawinput != "1" or corr != "0")
+	var needs_steam_unlock: bool = has_steam_virtual_pad or (ignore_devs != "")
+	if not needs_rawinput_unlock and not needs_steam_unlock:
 		return false
 
-	ModLoaderLog.info("Relaunching with SDL raw multi-controller environment (bypassing Steam 4-XInput-slot limit)...", MOD_ID)
+	ModLoaderLog.info("Relaunching with SDL raw multi-controller environment (bypassing Windows/Steam 4-XInput-slot limit)...", MOD_ID)
 	OS.set_environment("BROTATO_8P_SDL_READY", "1")
 	OS.set_environment("SteamAppId", "1942280")
 	OS.set_environment("SteamGameId", "1942280")
 	OS.set_environment("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "0")
 	OS.set_environment("SDL_GAMECONTROLLER_IGNORE_DEVICES", "")
 	OS.set_environment("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT", "")
+	OS.set_environment("SDL_JOYSTICK_RAWINPUT", "1")
+	OS.set_environment("SDL_JOYSTICK_RAWINPUT_CORRELATE_XINPUT", "0")
 
 	var exe_path = OS.get_executable_path()
-	var cmd_str = "ping 127.0.0.1 -n 2 > nul && \"%s\"" % exe_path
+	var quoted_args := []
+	for arg in OS.get_cmdline_args():
+		var s := str(arg).replace("\"", "\\\"")
+		quoted_args.push_back("\"%s\"" % s)
+	var args_str := ""
+	if quoted_args.size() > 0:
+		args_str = " " + PoolStringArray(quoted_args).join(" ")
+	var cmd_str = "ping 127.0.0.1 -n 2 > nul && \"%s\"%s" % [exe_path, args_str]
 	var _pid = OS.execute("cmd.exe", ["/c", cmd_str], false)
 	OS.kill(OS.get_process_id())
 	return true
