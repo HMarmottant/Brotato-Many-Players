@@ -1,0 +1,25 @@
+"workshopitem"
+{
+	"appid"		"1942280"
+	"publishedfileid"		"3844137052"
+	"contentfolder"		"e:\\Documents\\Code\\Brotato 8p\\workshop_upload"
+	"previewfile"		"e:\\Documents\\Code\\Brotato 8p\\preview.jpg"
+	"visibility"		"0"
+	"title"		"More Players (Up to 16P Co-op)"
+	"description"		"Play local shared-map co-op with 5 to 16 players!
+
+Features:
+- Up to 16 players in local shared-map co-op (configurable in ModOptions, default max 12, up to 16)
+- Bypasses Steam's 4-XInput-slot controller limit on Windows for 5+ physical controllers
+- Full UI support for 5-16 players across Character Select, Weapon Select, Wave HUD, Level-Up Upgrades, Co-op Shop, Co-op Resume (Continue Run), and End-of-Run screens
+- Balanced scaling beyond 4 players (all configurable via ModOptions):
+  * Map size: +6% per extra player (with area-scaled hole density)
+  * Enemy count: +35% per extra player
+  * Enemy HP: +5% per extra player (keeps Wave EHP per player aligned with vanilla 1P-4P)
+  * Enemy damage: +8% per extra player (matches vanilla)
+- Optional keyboard/virtual player controls (F5: Add Player, F6: Remove Player, Tab: Cycle Active Menu Player, F9: Ready All Virtual Players) with optional AI movement & menu auto-selection
+
+Optional Recommended Mods:
+- ModOptions (to customize max players, map size, enemy scaling, and virtual player options in-game)"
+	"changenote"		"v1.0.1: Save >4P runs in a separate file (run_v3_X_moreplayers.json), keep vanilla run_v3_X.json strictly vanilla-compatible (<=4P arrays), and auto-migrate legacy >4P saves/backups so disabling or uninstalling the mod never breaks Brotato."
+}

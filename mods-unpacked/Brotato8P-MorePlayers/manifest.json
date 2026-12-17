@@ -1,8 +1,8 @@
 {
 	"name": "MorePlayers",
 	"namespace": "Brotato8P",
-	"version_number": "1.0.0",
-	"description": "Allows more than 4 players (up to 12+ players, configurable) in local shared-map co-op! Automatically scales arena map size and enemy difficulty per player beyond 4, with full Mod Options support and extra keyboard/virtual player controls.",
+	"version_number": "1.0.1",
+	"description": "Play local shared-map co-op with up to 16 players! Automatically scales arena size, hole density, enemy count/HP/damage, and all HUD/shop/level-up/resume/end-screen UIs beyond 4 players, with full ModOptions support and optional extra keyboard/virtual player controls.",
 	"website_url": "",
 	"dependencies": [],
 	"optional_dependencies": [
@@ -47,12 +47,19 @@
 				"res://ui/menus/run/weapon_selection.gd",
 				"res://ui/menus/run/difficulty_selection/difficulty_selection.gd",
 				"res://global/entity_spawner.gd",
+				"res://global/stats_manager.gd",
+				"res://entities/units/movement_behaviors/player_movement_behavior.gd",
 				"res://main.gd",
 				"res://ui/menus/ingame/upgrades_ui.gd",
 				"res://ui/menus/shop/base_shop.gd",
 				"res://ui/menus/shop/coop_shop.gd",
+				"res://ui/menus/shop/coop_resume.gd",
 				"res://ui/menus/ingame/coop_player_selector.gd",
-				"res://ui/menus/run/coop_end_run.gd"
+				"res://ui/menus/run/coop_end_run.gd",
+				"res://global/gpe_spawner.gd",
+				"res://projectiles/bullet_hells/bullets_generator.gd",
+				"res://singletons/generation_zone_manager.gd",
+				"res://zones/generation_elements/sprite_destructible.gd"
 			]
 		}
 	}
